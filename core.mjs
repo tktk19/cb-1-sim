@@ -61,8 +61,11 @@ export async function loadSim() {
     return loaded;
   }
   const { createServer } = await import('vite');
+  // ファイルの見張り (watch) は切る。読むだけで直したファイルの読み直しは要らない。
+  // 見張りがあると、Windows では見張っているフォルダ (website/ の中) を消して作り直したとき
+  // (build_package の .cbsim-pkg など) から CPU を 1 コア以上使い続け、MCP サーバーが動き続ける間止まらない (2026-12-14)
   const server = await createServer({
-    root: WEB, configFile: false, appType: 'custom', logLevel: 'silent', server: { middlewareMode: true, hmr: false },
+    root: WEB, configFile: false, appType: 'custom', logLevel: 'silent', server: { middlewareMode: true, hmr: false, watch: null },
   });
   const { simulate } = await server.ssrLoadModule('/src/sandbox/sim/simulate.ts');
   const { planScript, ScriptError } = await server.ssrLoadModule('/src/sandbox/sim/script.ts');

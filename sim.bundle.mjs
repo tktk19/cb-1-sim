@@ -40785,6 +40785,8 @@ var SandboxEngine = class {
 	lastYield = 0;
 	lastPresent = 0;
 	stopRequested = false;
+	/** freeze() の後: 次に JS へ戻った所で Python を止めたままにする */
+	frozen = false;
 	fullscreen = false;
 	flipMode = false;
 	flipShown = null;
@@ -40953,6 +40955,15 @@ var SandboxEngine = class {
 		this.flushParts();
 		return rc;
 	}
+	/**
+	* 止めても終わらないプログラム (except: で KeyboardInterrupt まで受け止めて回り続けるなど) を、
+	* 次に JS へ戻った所 (VM のフック・待つ所) で止めたままにする。決して解決しない Promise を返すので、Python は二度と進まない。
+	* run() も返らないので、呼んだ側 (cbsim の VirtualRun) が待つのをやめる。止めたエンジンは使い捨て
+	*/
+	freeze() {
+		this.frozen = true;
+		this.stop();
+	}
 	stop() {
 		this.stopRequested = true;
 		if (this.input) {
@@ -41078,12 +41089,13 @@ var SandboxEngine = class {
 			this.drawBusyMs = Math.max(0, this.drawBusyMs - py);
 			this.emuMs += py + overlap * DRAW_CONTENTION;
 		}
-		if (this.stopRequested) return 1;
+		if (this.stopRequested || this.frozen) return 1;
 		const t = now();
 		if (t - this.lastYield > MAX_RUN_MS) return 1;
 		return this.speed === "device" && this.emuMs - (t - this.t0) > 2 ? 1 : 0;
 	}
 	async hookYield() {
+		if (this.frozen) return new Promise(() => {});
 		if (this.speed === "device") {
 			const ahead = this.emuMs - this.elapsed();
 			if (ahead > 1) await this.wait(ahead);
@@ -41118,6 +41130,7 @@ var SandboxEngine = class {
 		this.flushParts();
 	}
 	wait(ms) {
+		if (this.frozen) return new Promise(() => {});
 		return this.o.host.sleep ? this.o.host.sleep(ms) : sleepMs(ms);
 	}
 	/** 今の液晶に出ている絵 (cb_flip を使っていれば最後に flip した絵、使っていなければ描いている絵)。480x320 の RGB565 */
@@ -41481,7 +41494,7 @@ var SandboxEngine = class {
 				Math.max(1, int(size))
 			];
 			const col = color(c);
-			const b = bg === null || bg === void 0 ? null : int(bg) & 65535;
+			const b = bg === null || bg === void 0 || int(bg) < 0 ? null : int(bg) & 65535;
 			let textMs = 0;
 			for (const ch of s) textMs += charWidth(ch.codePointAt(0)) === 6 ? TEXT_ASCII_MS : TEXT_ZEN_MS;
 			this.draw((fb) => fb.text(this.o.font, a[0], a[1], s, col, a[2], b), textMs);
@@ -42384,6 +42397,11 @@ var VirtualRun = class {
 	downNow = /* @__PURE__ */ new Set();
 	touchNow = null;
 	typed = false;
+	/** kill() で run() を待つのをやめる */
+	killed = null;
+	killedPromise = new Promise((r) => {
+		this.killed = () => r(2);
+	});
 	constructor(env, o) {
 		this.env = env;
 		this.o = o;
@@ -42444,6 +42462,14 @@ var VirtualRun = class {
 			}
 		});
 	}
+	/**
+	* 止めても終わらないプログラムを打ち切る: エンジンを凍らせ (Python は次に JS へ戻った所で止まったまま)、
+	* run() は 2 (止めた) で返る。凍ったエンジンは使い捨て
+	*/
+	kill() {
+		this.engine.freeze();
+		this.killed?.();
+	}
 	/** 時刻に届いたか */
 	reached(w) {
 		return "ms" in w ? this.clock >= w.ms : this.frame >= w.frame;
@@ -42488,7 +42514,7 @@ var VirtualRun = class {
 		try {
 			await engine.init();
 			for (const [path, data] of Object.entries(this.env.files)) engine.writeFile(path, data);
-			return await engine.run(code, prelude, this.o.runDir ?? "/");
+			return await Promise.race([engine.run(code, prelude, this.o.runDir ?? "/"), this.killedPromise]);
 		} finally {
 			perf.now = realNow;
 			Date.now = realDateNow;
@@ -42517,6 +42543,10 @@ var SIM_HELPERS_PRELUDE = [
 ].join("\n");
 var MAX_SHOTS = 60;
 var MAX_SOUNDS = 300;
+/** 止めた後、後片付け (finally) を待つ長さ。過ぎても終わらなければ打ち切る (except: で止めるのを受け止めて回り続けるプログラム) */
+var STOP_GRACE_MS = 2e3;
+var STOP_GRACE_WALL_MS = 3e3;
+var KILLED_NOTICE = "⚠ 止めた後もプログラムが終わらなかったので、打ち切った。except: (や except BaseException:) で、止めるときの KeyboardInterrupt まで受け止めて回り続けていないかを見る (例外は except Exception: で受ける)。";
 var MAX_LOGS = 500;
 var MAX_TEXT = 65536;
 function soundWhat(ev) {
@@ -42599,14 +42629,30 @@ async function simulate(o) {
 			rgba
 		});
 	};
+	let stoppedAt = 0;
+	let stoppedFrame = 0;
+	let killed = false;
+	let graceTimer;
+	const kill = (v) => {
+		if (killed) return;
+		killed = true;
+		notices.push(KILLED_NOTICE);
+		v.kill();
+	};
 	const stop = (v, reason) => {
 		if (stopReason) return;
 		stopReason = reason;
+		stoppedAt = v.clock;
+		stoppedFrame = v.frame;
 		takeShot(v, "end");
 		v.engine.stop();
+		graceTimer = setTimeout(() => kill(v), STOP_GRACE_WALL_MS);
 	};
 	const check = (v) => {
-		if (stopReason) return;
+		if (stopReason) {
+			if (v.clock - stoppedAt > STOP_GRACE_MS) kill(v);
+			return;
+		}
 		for (const s of pendingShots) {
 			if (s.done) continue;
 			if ("ms" in s.at ? v.clock >= s.at.ms : v.frame > s.at.frame) {
@@ -42683,12 +42729,13 @@ async function simulate(o) {
 			sc_stop: () => stop(v, "sim_stop")
 		})
 	});
-	const wall = setTimeout(() => stop(v, "wall"), o.wallMs ?? 12e4);
+	const wall = setTimeout(() => stopReason ? kill(v) : stop(v, "wall"), o.wallMs ?? 12e4);
 	let rc;
 	try {
 		rc = await v.run(o.code);
 	} finally {
 		clearTimeout(wall);
+		clearTimeout(graceTimer);
 	}
 	if (!usedLabels.has("end")) takeShot(v, "end");
 	return {
@@ -42701,8 +42748,8 @@ async function simulate(o) {
 		soundsDropped,
 		soundCounts,
 		logs,
-		frames: v.frame,
-		ms: Math.round(v.clock),
+		frames: killed ? stoppedFrame : v.frame,
+		ms: Math.round(killed ? stoppedAt : v.clock),
 		heap: {
 			totalKb: DEVICE_HEAP_KB,
 			minFreeKb: minFree === null ? null : Math.round(minFree / 1024),
