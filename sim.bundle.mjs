@@ -42287,8 +42287,6 @@ function noticeText(name, kind, lang) {
 function sleepMs(ms) {
 	return new Promise((r) => setTimeout(r, ms));
 }
-/** open() で読むファイルの 1KB あたり (256 バイトずつ Core0 に頼む。読み込みのモードで開いたら全部読むとみなす) */
-var READ_KB_MS = 7.5;
 /** import と open() に実機の SD の重さを足す Python (__main__ に名前を残さない)。
 *  実機のフラッシュの py_modules (free) と、ファイルのないモジュール (組み込み) は足さない */
 function fileCostPrelude(free) {
@@ -42313,7 +42311,7 @@ function fileCostPrelude(free) {
 		"        try:",
 		"            m = imp0(name, *a)",
 		"        except ImportError:",
-		`            cost(len(sd_paths()) * ${n(76)})`,
+		`            cost(len(sd_paths()) * ${n(110)})`,
 		"            raise",
 		"        f = getattr(sys.modules.get(top), \"__file__\", None)",
 		"        if f:",
@@ -42329,17 +42327,17 @@ function fileCostPrelude(free) {
 		"                if p == d or (p == '' and d == cwd):",
 		"                    break",
 		"                k += 1",
-		`            cost(k * ${n(76)} + ${n(130)} + size(f) / 1024 * ${n(3)})`,
+		`            cost(k * ${n(110)} + ${n(193)} + size(f) / 1024 * ${n(4)})`,
 		"        return m",
 		"    def open(p, mode='r', *a, **k):",
 		"        try:",
 		"            fo = open0(p, mode, *a, **k)",
 		"        except OSError:",
-		`            cost(${n(40)})`,
+		`            cost(${n(55)})`,
 		"            raise",
-		`        c = ${n(40)}`,
+		`        c = ${n(55)}`,
 		"        if 'r' in mode and '+' not in mode:",
-		`            c += size(p) / 1024 * ${n(READ_KB_MS)}`,
+		`            c += size(p) / 1024 * ${n(8)}`,
 		"        cost(c)",
 		"        return fo",
 		"    builtins.__import__ = imp",
