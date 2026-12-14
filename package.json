@@ -1,0 +1,19 @@
+{
+  "name": "cb1-sim",
+  "version": "1.5.1",
+  "description": "cb-1 MicroPython simulator for AI agents (MCP server) and the command line",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "cb1-sim": "mcp.mjs",
+    "cbsim": "cbsim.mjs"
+  },
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "repository": "github:tktk19/cb-1-sim",
+  "engines": {
+    "node": ">=20"
+  },
+  "cb1sim": {
+    "firmware": "1.5.1"
+  }
+}

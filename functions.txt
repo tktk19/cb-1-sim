@@ -1,0 +1,86 @@
+# cb_* の関数 (import なしで使える。[] は省略できる引数)
+
+- cb_asset(name) — 内蔵素材 (ドット絵・タイルセット) の bytes を取り出す
+- cb_camera([x], [y], [roll]) — 描く位置を (x, y) だけずらす (カメラ・画面の揺れ)
+- cb_cls([color]) — 全画面では指定色で塗りつぶし、通常画面では REPL の表示と描いた図形をクリア
+- cb_dashboard_put(key_or_dict, [val], [unit]) — Web IoT ダッシュボードへ測定値を送る
+- cb_draw_circle(x, y, r, [color]) — 指定した中心と半径で円の輪郭線を描画
+- cb_draw_line(x1, y1, x2, y2, [color]) — 始点から終点へ直線を描画
+- cb_draw_pixel(x, y, [color]) — 指定した座標に1ピクセルを描画
+- cb_draw_rect(x, y, w, h, [color]) — 矩形の輪郭線（枠線）を描画
+- cb_draw_triangle(x1, y1, x2, y2, x3, y3, [color]) — 3 つの頂点を結ぶ三角の枠を描画
+- cb_fill_circle(x, y, r, [color]) — 指定した中心と半径で円を塗りつぶし描画
+- cb_fill_rect(x, y, w, h, [color]) — 矩形領域を高速に塗りつぶし描画
+- cb_fill_triangle(x1, y1, x2, y2, x3, y3, [color]) — 3 つの頂点を結ぶ三角を塗りつぶし描画
+- cb_flip() — 描いた分をまとめて液晶へ送る (ちらつき防止、全画面のみ)
+- cb_frame([fps]) — 決まった速さ (fps) でループを回すために待ち、フレームの番号を返す
+- cb_gc() — ガベージコレクション (GC) を明示的に実行し不要メモリを即座に回収
+- cb_get_current(ch) — ブレッドボード給電の電流 [mA] を読む (0 = 保護 3.3V、1 = 外部 5V)
+- cb_get_key() — キーボードの押下文字を非同期に1文字取得
+- cb_get_pixel(x, y) — 画面の指定座標の色を読む (全画面のみ)
+- cb_get_voltage(ch) — ブレッドボード給電の電圧 [V] を読む (0 = 保護 3.3V、1 = 外部 5V)
+- cb_http_event() — cb_http_server のページで押されたボタンの番号を 1 つ取り出す
+- cb_http_get(url) — HTTP GET リクエストを送り、レスポンスを受け取る
+- cb_http_post(url, data, [content_type]) — HTTP POST リクエストを送り、レスポンスを受け取る
+- cb_http_server(buttons, [title], [text_input], [repeat]) — 同じ Wi-Fi のスマホのブラウザから押せるボタンのページを出す (簡易 HTTP サーバー)
+- cb_http_server_stop() — cb_http_server を止める
+- cb_http_status(text) — cb_http_server のページに出す 1 行を設定する
+- cb_http_text() — cb_http_server(text_input=True) のページから送られた文字を 1 つ取り出す
+- cb_input([prompt]) — キーボードからEnterキーまでの1行文字列を入力
+- cb_is_playing() — cb_play / cb_tone / cb_sfx / cb_play_wav の再生中かどうかを取得 (OS v1.5.1 以降)
+- cb_key_down(key) — そのキーを今押しているか (押している間 True)
+- cb_key_pressed(key) — そのキーを押した瞬間か (前のフレームから押したら True)
+- cb_key_released(key) — そのキーを離した瞬間か (前のフレームから離したら True)
+- cb_load(key, [default]) — cb_save() で保存した値を読む (なければ default)
+- cb_mic_dir() — 大きな音 (手をたたくなど) がどちらから来たか (-2〜2) を取得 (マイク付きの基板)
+- cb_mic_level() — マイクで聞こえる音の大きさ (0〜100) を取得 (マイク付きの基板)
+- cb_mic_read(buf, [stereo]) — マイクの最新の波形を bytearray に読む (オシロスコープなど、マイク付きの基板)
+- cb_note_off(ch, note) — cb_note_on で鳴らした音を離す
+- cb_note_on(ch, note, [vel]) — 内蔵の音源で音を鳴らし始める (楽器・鍵盤)
+- cb_play([mml]) — MML (Music Macro Language) によるBGMバックグラウンド演奏
+- cb_play_midi([path], [loop]) — SD カードの MIDI ファイル (.mid) を内蔵の音源で鳴らす
+- cb_play_wav([path], [background], [loop], [gain], [start]) — SD カードの WAV・mp3 ファイル (曲・声・効果音) をスピーカーで鳴らす
+- cb_program(ch, prog) — チャンネルの音色 (GM の番号) を選ぶ
+- cb_qr_dialog([text], [wait]) — 文字列の QR コードをダイアログで出す (全画面中も可)
+- cb_rec(path, sec, [gain]) — マイクで録音して SD カードに WAV で保存 (20 秒まで、マイク付きの基板)
+- cb_reset_vm() — Python の状態 (変数・import・メモリ) と外部ピンを初期化する (本体は再起動しない)
+- cb_roll(dx, [dy], [color]) — 画面の絵全体を一瞬でずらす (液晶のハードウェアスクロール)
+- cb_save(key, value) — ハイスコアなどの小さな値を、名前 (キー) を付けて SD カードに保存する
+- cb_screen([mode], [color], [rotate]) — N88-BASIC風 全画面グラフィックスモード切替 (480x320。rotate で縦向き 320x480)
+- cb_screen_auto_off([enable]) — 実行中も無操作で画面を減光・消灯してよいかを切り替える (液晶の焼き付き対策)
+- cb_set_text(x, y, text, [color], [size], [bg_color])
+- cb_sfx(name, [end_freq], [ms]) — 内蔵の効果音 (コイン・ジャンプ・爆発・警告・カードなど 20 種類) を鳴らす。BGM を止めない
+- cb_sound(id, path) — SD カードの WAV を番号に入れておく (ゲームの効果音を cb_sound_play ですぐ鳴らすため)
+- cb_sound_play(id, [gain], [pan], [loop]) — cb_sound で入れた音をすぐ鳴らす (6 つまで同時。BGM を止めない)
+- cb_sound_stop([voice]) — cb_sound_play で鳴らした音を止める
+- cb_sprite(id, data) — スプライト (ドット絵) を番号に登録する
+- cb_sprite_draw(id, x, y, [frame], [flags]) — 登録したスプライトを (x, y) に描く (全画面のみ)
+- cb_sprite_h(id) — スプライトの 1 コマの高さ
+- cb_sprite_hit(id1, x1, y1, id2, x2, y2, [frame1], [flags1], [frame2], [flags2]) — 2 つのスプライトが当たっているか (ドット単位の当たり判定)
+- cb_sprite_rotate(id, cx, cy, angle, [scale], [frame], [flags]) — スプライトを中心 (cx, cy) で回転・拡大して描く (全画面のみ)
+- cb_sprite_w(id) — スプライトの 1 コマの幅
+- cb_text(x, y, text, [color], [size], [bg_color]) — 日本語 (JIS第1・第2水準 6,881文字) および英数字テキストを描画
+- cb_tile(x, y) — マップの (x, y) にあるタイルの番号 (当たり判定に)
+- cb_tile_hit(x, y, w, h, [walls]) — マップの四角が壁かマップの外にかかるか (キャラの当たり判定を 1 行で)
+- cb_tile_set(x, y, n) — マップのマスのタイルを書き換える (コインを取る・ブロックを壊す)
+- cb_tilemap(id, data, tiles_or_cols, [rows]) — 背景のマップ (タイルの並び) を登録する
+- cb_tilemap_draw([sx], [sy], [x], [y], [w], [h]) — 登録したマップを描く (全画面のみ)
+- cb_tone(freq, duration_ms) — 本体のスピーカーから指定周波数・長さの単音を発音 (0で即時消音)
+- cb_touch() — 現在画面がタッチされているかどうかを判定
+- cb_touch_event() — タッチの出来事 (触れた・離した・なぞった) を 1 つずつ取り出す
+- cb_touch_x() — 現在のタッチスクリーンの X 座標を取得
+- cb_touch_y() — 現在のタッチスクリーンの Y 座標を取得
+- cb_wav_len() — 鳴らしている WAV の長さ (秒) を取得
+- cb_wav_pos() — 鳴らしている WAV の今の位置 (秒) を取得
+- cb_wav_seek(sec) — 鳴らしている WAV の指定の位置 (秒) へ飛ぶ (早送り・巻き戻し)
+- cb_wifi_pause() — Wi-Fi モジュールを一時省電力休止 (<0.5uA) へ落とす
+- cb_wifi_resume() — 一時休止していた Wi-Fi を元の接続状態へ再接続・復帰
+- cb_wifi_sleep()
+- cb_wifi_wakeup()
+
+# 定数
+
+- キー (cb_get_key・cb_key_down・cb_key_pressed と台本のキーの名前): K_UP, K_DOWN, K_LEFT, K_RIGHT, K_ESC, K_ENTER, K_SPACE, B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_START, B_SELECT
+  - 内蔵ボタンは A = B_A・B = B_B・START = B_START・SELECT = B_SELECT。ゲームの操作はこの定数で受け取り、文字 ('x'・'z') を直接書かない
+- 色 (RGB565。COLOR_* の別名もある): C_BLACK, C_WHITE, C_RED, C_GREEN, C_BLUE, C_CYAN, C_MAGENTA, C_YELLOW, C_ORANGE, C_PURPLE, C_LGREY, C_LIGHTGREY, C_GRAY, C_GREY, C_DGREY, C_DARKGREY, C_BG, C_NAVY, C_DBLUE, C_DARKBLUE, C_DARKGREEN
+- そのほか: TOUCH_DOWN, TOUCH_UP, SWIPE_LEFT, SWIPE_RIGHT, SWIPE_UP, SWIPE_DOWN, SP_FLIP_X, SP_FLIP_Y, SP_X2, SP_WHITE, GADGET_W, GADGET_H
