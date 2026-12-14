@@ -40758,6 +40758,17 @@ function fillAreaMs(x, y, w, h) {
 	const ch = Math.min(320, y + h) - Math.max(0, y);
 	return cw > 0 && ch > 0 ? cw * ch * FILL_PX_MS : 0;
 }
+/** 480x320 の絵を物理の横の向きに p ずらした写し (Framebuffer.rollCols と同じずらし方) */
+function rolledCols(src, p) {
+	const s = (p % 480 + 480) % 480;
+	if (!s) return src;
+	const out = new Uint16Array(src.length);
+	for (let o = 0; o < src.length; o += 480) {
+		out.set(src.subarray(o + 480 - s, o + 480), o);
+		out.set(src.subarray(o, o + 480 - s), o + s);
+	}
+	return out;
+}
 /** 画面を送る最短の間隔 (flip を使わないとき) */
 var FRAME_MS = 16;
 /** 実行中でも JS に手を返す最長の間隔 (入力・停止を受け取るため) */
@@ -40790,6 +40801,7 @@ var SandboxEngine = class {
 	fullscreen = false;
 	flipMode = false;
 	flipShown = null;
+	flipRoll = 0;
 	console = [""];
 	replay = [];
 	consoleDirty = true;
@@ -41304,6 +41316,7 @@ var SandboxEngine = class {
 				if (rot !== 0) throw new PyError("ValueError", "rotate can't be used with cb_screen(2)");
 				this.flipMode = false;
 				this.flipShown = null;
+				this.flipRoll = 0;
 				this.camX = 0;
 				this.camY = 0;
 				this.rollCamX = 0;
@@ -41319,6 +41332,7 @@ var SandboxEngine = class {
 			}
 			this.flipMode = false;
 			this.flipShown = null;
+			this.flipRoll = 0;
 			this.fb.rot = rot;
 			this.camX = 0;
 			this.camY = 0;
@@ -41346,7 +41360,9 @@ var SandboxEngine = class {
 		h.cb_flip = async () => {
 			if (!this.fullscreen) return;
 			const px = this.fb.px;
-			const shown = this.flipShown;
+			let shown = this.flipShown;
+			if (shown && this.flipRoll) shown = rolledCols(shown, this.flipRoll);
+			this.flipRoll = 0;
 			let tiles = 2400;
 			if (shown) {
 				tiles = 0;
@@ -41379,6 +41395,7 @@ var SandboxEngine = class {
 			else if (Math.abs(d) > 480) d = d % 480 || Math.sign(d) * 480;
 			if (!d) return;
 			fb.rollCols(fb.rot === 1 ? -d : d);
+			this.flipRoll += fb.rot === 1 ? -d : d;
 			if (fill === null) return;
 			const band = Math.min(Math.abs(d), 480);
 			if (fb.rot === 0) fb.fillRect(d < 0 ? fb.w - band : 0, 0, band, fb.h, fill);
@@ -42191,7 +42208,6 @@ var SandboxEngine = class {
 			"cb_wifi_resume",
 			"cb_wifi_sleep",
 			"cb_wifi_wakeup",
-			"cb_gc",
 			"cb_reset_vm"
 		]) h[n] = () => void 0;
 		h.cb_wifi_pause = () => noGadget("cb_wifi_pause");
@@ -44293,7 +44309,6 @@ var CB_FUNCTION_SPECS = {
 	cb_wifi_sleep: fn(),
 	cb_wifi_resume: fn(),
 	cb_wifi_wakeup: fn(),
-	cb_gc: fn(),
 	cb_reset_vm: fn(),
 	cb_get_current: fn(["ch"]),
 	cb_get_voltage: fn(["ch"]),
