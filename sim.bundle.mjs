@@ -40958,6 +40958,8 @@ var SandboxEngine = class {
 		if (pre !== 0) return pre;
 		const cd = await exec(runDirPrelude(runDir));
 		if (cd !== 0) return cd;
+		const fc = await exec(fileCostPrelude([...BUILTIN_PY_MODULES.keys()].map((f) => f.replace(/\.py$/, ""))));
+		if (fc !== 0) return fc;
 		if (extraPrelude) {
 			const extra = await exec(extraPrelude);
 			if (extra !== 0) return extra;
@@ -41304,6 +41306,7 @@ var SandboxEngine = class {
 			else this.o.host.stdout(text);
 		};
 		h.unsupported = (name, kind) => notice(String(name), String(kind));
+		h._cb_cost = (ms) => this.cost(typeof ms === "number" ? ms : 0);
 		h.cb_screen = (mode = 1, c = 0, rotate = 0) => {
 			this.drawCost(DRAW_COST_MS);
 			const m = int(mode);
@@ -42283,6 +42286,70 @@ function noticeText(name, kind, lang) {
 }
 function sleepMs(ms) {
 	return new Promise((r) => setTimeout(r, ms));
+}
+/** open() で読むファイルの 1KB あたり (256 バイトずつ Core0 に頼む。読み込みのモードで開いたら全部読むとみなす) */
+var READ_KB_MS = 7.5;
+/** import と open() に実機の SD の重さを足す Python (__main__ に名前を残さない)。
+*  実機のフラッシュの py_modules (free) と、ファイルのないモジュール (組み込み) は足さない */
+function fileCostPrelude(free) {
+	const n = (v) => String(v);
+	return [
+		"def __cb_file_cost(cost, free):",
+		"    import builtins, os, sys",
+		"    imp0 = builtins.__import__",
+		"    open0 = builtins.open",
+		"    def size(p):",
+		"        try:",
+		"            return os.stat(p)[6]",
+		"        except OSError:",
+		"            return 0",
+		"    def sd_paths():",
+		"        return [d for d in sys.path if d != '.frozen']",
+		"    def imp(name, *a):",
+		"        top = name.split('.')[0]",
+		"        lv = a[3] if len(a) > 3 else 0",
+		"        if lv or top in sys.modules or top in free:",
+		"            return imp0(name, *a)",
+		"        try:",
+		"            m = imp0(name, *a)",
+		"        except ImportError:",
+		`            cost(len(sd_paths()) * ${n(76)})`,
+		"            raise",
+		"        f = getattr(sys.modules.get(top), \"__file__\", None)",
+		"        if f:",
+		"            if f.endswith('/__init__.py') or f.endswith('/__init__.mpy'):",
+		"                d = f[:f.rfind('/')]",
+		"            else:",
+		"                d = f",
+		"            i = d.rfind('/')",
+		"            d = d[:i] if i >= 0 else ''",
+		"            cwd = os.getcwd()",
+		"            k = 0",
+		"            for p in sd_paths():",
+		"                if p == d or (p == '' and d == cwd):",
+		"                    break",
+		"                k += 1",
+		`            cost(k * ${n(76)} + ${n(130)} + size(f) / 1024 * ${n(3)})`,
+		"        return m",
+		"    def open(p, mode='r', *a, **k):",
+		"        try:",
+		"            fo = open0(p, mode, *a, **k)",
+		"        except OSError:",
+		`            cost(${n(40)})`,
+		"            raise",
+		`        c = ${n(40)}`,
+		"        if 'r' in mode and '+' not in mode:",
+		`            c += size(p) / 1024 * ${n(READ_KB_MS)}`,
+		"        cost(c)",
+		"        return fo",
+		"    builtins.__import__ = imp",
+		"    builtins.open = open",
+		"import _cb",
+		`__cb_file_cost(_cb.fn('_cb_cost', 0), ${JSON.stringify(free)})`,
+		"del _cb",
+		"del __cb_file_cost",
+		""
+	].join("\n");
 }
 /** 今いるフォルダと import の探す順を実機 (micropython_bridge.cpp の setupSysPathOnCore1) にそろえる Python (__main__ に名前を残さない) */
 function runDirPrelude(runDir) {
