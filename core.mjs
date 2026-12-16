@@ -229,6 +229,7 @@ export function resultJson(r, mainName) {
     frames: r.frames,
     ms: r.ms,
     heap: r.heap,
+    perf: r.perf,
     stdout: r.stdout,
     notices: r.notices,
     soundCounts: r.soundCounts,

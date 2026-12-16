@@ -8,19 +8,23 @@
 //                                        内蔵素材・内蔵の音の一覧 (引数なしで見出し)
 //   npm run cbsim -- asset-image <名前> [--from n] [--count n] [--scale n] [--out 絵.png]
 //                                        内蔵素材を番号付きで並べた PNG
+//   npm run cbsim -- mpy <.py か フォルダ> [--out フォルダ]
+//                                        .py を .mpy に (実機と同じ版の mpy-cross。フォルダは src/*.py → lib/*.mpy)
 //
 // 書き出すもの (--out、省略時は website/.cbsim-out/<名前>/): result.json・shot_<時刻>.png・save.json (cb_save が変えたとき)。
 // 台本の書き方は README.md。計画: docs/plans/game_dev_kit_ai_sim_plan.md
 import fs from 'node:fs';
 import path from 'node:path';
 import { OUT_ROOT, assetImage, assetsText, closeSim, loadSim, loadTarget, readScript, runSim, writeOut } from './core.mjs';
+import { buildMpy, mpyJobs } from './mpy.mjs';
 
 const USAGE = `使い方:
   npm run cbsim -- run <main.py か フォルダ> [--script 台本.json] [--until ms | --frames n] [--seed n]
                        [--shots 1000,f300] [--out フォルダ] [--main ファイル名] [--save save.json] [--wall 秒]
   npm run cbsim -- functions
   npm run cbsim -- assets [--pack ninja] [--category char] [--query 名前の一部] [--sounds] [--offset n] [--limit n]
-  npm run cbsim -- asset-image <名前> [--from n] [--count n] [--scale n] [--out 絵.png]`;
+  npm run cbsim -- asset-image <名前> [--from n] [--count n] [--scale n] [--out 絵.png]
+  npm run cbsim -- mpy <.py か フォルダ> [--out フォルダ]`;
 
 /** 値を取らない --オプション */
 const FLAGS = new Set(['--sounds']);
@@ -75,6 +79,11 @@ async function main() {
     console.log(`${r.text}\n-> ${file} (${r.width}x${r.height})`);
     return 0;
   }
+  if (cmd === 'mpy' && pos[1]) {
+    const r = await buildMpy(mpyJobs(abs(pos[1]), opt.out ? abs(opt.out) : undefined));
+    console.log(r.text);
+    return r.ok ? 0 : 1;
+  }
   if (cmd !== 'run' || !pos[1]) {
     console.error(USAGE);
     return 2;
@@ -99,6 +108,12 @@ async function main() {
   if (json.error) {
     console.log(`エラー: ${json.error.message}${json.error.line ? ` (main の ${json.error.line} 行)` : ''}${json.error.where ? ` [${json.error.where}]` : ''}`);
     if (json.error.hint) console.log(`ヒント: ${json.error.hint}`);
+  }
+  const pf = json.perf;
+  if (pf && pf.frames) {
+    const top = pf.totals.slice(0, 5).map(e => `${e.name} ${e.perFrameMs}`).join('・');
+    console.log(`重さ (見積もり): 1 フレーム 平均 ${pf.avgMs} ms・95% ${pf.p95Ms} ms・最大 ${pf.maxMs} ms (予算 ${pf.budgetMs} ms を超えた ${pf.overBudget} / ${pf.frames} フレーム)・起動 ${pf.startupMs} ms`);
+    console.log(`  1 フレームあたり (ms): ${top}`);
   }
   for (const n of json.notices) console.log(n);
   const out = json.stdout.trimEnd();

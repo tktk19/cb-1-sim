@@ -1272,6 +1272,7 @@ function makePrelude(functionNames) {
 		if (!functionNames.includes(name)) continue;
 		lines.push("def _cb_kw(f):", `  def ${name}(${params}):`, `    return f(${args})`, `  return ${name}`, `${name} = _cb_kw(${name})`, "del _cb_kw");
 	}
+	if (functionNames.includes("cb_sprite") && functionNames.includes("cb_tilemap")) lines.push("def _cb_kw(fs, ft):", "  def _read(path):", "    with open(path, 'rb') as fh:", "      d = fh.read()", "    if len(d) > 65536:", "      raise OSError(\"file too large (64KB max): '%s'\" % path)", "    return d", "  def cb_sprite(id, data):", "    return fs(id, _read(data) if isinstance(data, str) else data)", "  def cb_tilemap(id, data, tiles_or_cols, rows=None):", "    if rows is None:", "      return ft(id, data, tiles_or_cols)", "    return ft(id, _read(data) if isinstance(data, str) else data, tiles_or_cols, rows)", "  return cb_sprite, cb_tilemap", "cb_sprite, cb_tilemap = _cb_kw(cb_sprite, cb_tilemap)", "del _cb_kw");
 	for (const [k, v] of Object.entries(INT_CONSTANTS)) lines.push(`${k} = ${v}`);
 	for (const [k, v] of Object.entries(STR_CONSTANTS)) lines.push(`${k} = ${pyStr(v)}`);
 	lines.push("del _cb");
@@ -2206,6 +2207,129 @@ function checkScriptSecurity(code, lang) {
 	}
 	return null;
 }
+//#endregion
+//#region src/sandbox/profiler.ts
+/** Python の命令・関数 (VM のフック) */
+var PROF_PYTHON = "python";
+/** オブジェクトの確保 (描きかけと重なって重くなった分も) */
+var PROF_ALLOC = "alloc";
+/** import・open() の SD とコンパイル */
+var PROF_FILE = "file";
+/** time.sleep などで待った分 (フレームの重さには入れない) */
+var PROF_SLEEP = "sleep";
+var SLOWEST = 5;
+var TOP_PARTS = 6;
+var r2 = (x) => Math.round(x * 100) / 100;
+var FrameProfiler = class {
+	cur = /* @__PURE__ */ new Map();
+	total = /* @__PURE__ */ new Map();
+	frameMs = [];
+	slow = [];
+	lastEnd = null;
+	startup = 0;
+	budget = null;
+	gcCount = 0;
+	gcMs = 0;
+	mutedMs = 0;
+	/** 数えない間 (sim が自分で呼ぶ gc.collect() など) */
+	muted = false;
+	add(name, ms, calls = 0) {
+		if (this.muted) {
+			this.mutedMs += ms;
+			return;
+		}
+		if (ms <= 0 && calls === 0) return;
+		if (name === "gc") {
+			this.gcCount++;
+			this.gcMs += ms;
+		}
+		const e = this.cur.get(name);
+		if (e) {
+			e.calls += calls;
+			e.ms += ms;
+		} else this.cur.set(name, {
+			calls,
+			ms
+		});
+	}
+	/** cb_frame() に入った (待つ前)。t は今の実機の時間 (ms) */
+	frameStart(t, frame, budgetMs) {
+		this.budget = budgetMs;
+		if (this.lastEnd === null) {
+			this.startup = t;
+			this.cur.clear();
+			this.mutedMs = 0;
+			return;
+		}
+		const sleep = this.cur.get("sleep")?.ms ?? 0;
+		const work = Math.max(0, t - this.lastEnd - this.mutedMs - sleep);
+		this.cur.delete(PROF_SLEEP);
+		let known = 0;
+		for (const [name, e] of this.cur) {
+			known += e.ms;
+			const t2 = this.total.get(name);
+			if (t2) {
+				t2.calls += e.calls;
+				t2.ms += e.ms;
+			} else this.total.set(name, { ...e });
+		}
+		this.frameMs.push(work);
+		if (this.slow.length < SLOWEST || work > this.slow[this.slow.length - 1].ms) {
+			const parts = [...this.cur].map(([name, e]) => ({
+				name,
+				calls: e.calls,
+				ms: r2(e.ms)
+			}));
+			if (work - known > .05) parts.push({
+				name: "other",
+				calls: 0,
+				ms: r2(work - known)
+			});
+			parts.sort((a, b) => b.ms - a.ms);
+			this.slow.push({
+				frame,
+				ms: r2(work),
+				parts: parts.slice(0, TOP_PARTS)
+			});
+			this.slow.sort((a, b) => b.ms - a.ms);
+			if (this.slow.length > SLOWEST) this.slow.pop();
+		}
+		this.cur.clear();
+		this.mutedMs = 0;
+	}
+	/** cb_frame() の待ちが終わった */
+	frameEnd(t) {
+		this.lastEnd = t;
+		this.cur.clear();
+		this.mutedMs = 0;
+	}
+	report() {
+		const n = this.frameMs.length;
+		const sorted = this.frameMs.toSorted((a, b) => a - b);
+		const sum = this.frameMs.reduce((a, b) => a + b, 0);
+		const totals = [...n ? this.total : this.cur].map(([name, e]) => ({
+			name,
+			calls: e.calls,
+			ms: r2(e.ms),
+			perFrameMs: n ? r2(e.ms / n) : r2(e.ms)
+		})).filter((e) => e.name !== PROF_SLEEP).sort((a, b) => b.ms - a.ms);
+		return {
+			frames: n,
+			budgetMs: this.budget === null ? null : r2(this.budget),
+			avgMs: n ? r2(sum / n) : null,
+			p95Ms: n ? r2(sorted[Math.min(n - 1, Math.floor(n * .95))]) : null,
+			maxMs: n ? r2(sorted[n - 1]) : null,
+			overBudget: this.budget === null ? 0 : this.frameMs.filter((ms) => ms > this.budget + .5).length,
+			startupMs: Math.round(this.startup),
+			totals,
+			slowest: this.slow,
+			gc: {
+				count: this.gcCount,
+				ms: r2(this.gcMs)
+			}
+		};
+	}
+};
 //#endregion
 //#region src/builtinAssetsData/ninja.ts
 var ninja_exports = /* @__PURE__ */ __exportAll({ default: () => ASSETS$8 });
@@ -41027,6 +41151,45 @@ var FILL_PX_MS = 36e-6;
 /** cb_text の 1 文字 (実測: ASCII 27 字で 0.67ms・全角 13 字で 0.49ms) */
 var TEXT_ASCII_MS = .024;
 var TEXT_ZEN_MS = .037;
+/** スプライトの重さ = SPRITE_BASE_MS + 画面に入る点の数 x SPRITE_PX_MS (測った値から、呼ぶ Python の分 (約 11us、命令の数で別に数える) を引いた。下の rotate・tilemap も同じ) */
+var SPRITE_BASE_MS = .014;
+var SPRITE_PX_MS = 131e-6;
+/** 内蔵素材 (cb_asset の絵。実機はフラッシュから読みながら描く) の重さの倍率 */
+var SPRITE_FLASH = 1.13;
+/** cb_sprite_rotate: 1 回の分と、倍率をかけた元の絵の 1 点 */
+var ROTATE_BASE_MS = .025;
+var ROTATE_PX_MS = 514e-6;
+/** cb_sprite_hit: 1 回の分と、重なった所を調べる 1 点 */
+var HIT_BASE_MS = .007;
+var HIT_PX_MS = 36e-5;
+/** cb_tilemap_draw: 1 回の分・タイルの区切り 1 つ・透明のないタイルの 1 点・透明のあるタイル (と 16 ドットより大きいタイル) の 1 点 */
+var MAP_BASE_MS = .196;
+var MAP_SEG_MS = .0011;
+var MAP_PX_MS = 475e-7;
+var MAP_MASK_PX_MS = 965e-7;
+/** タイルの区切りの数・透明のない点・透明のある点 → ms */
+function tilemapMs(segs, opaquePx, maskPx) {
+	return MAP_BASE_MS + segs * MAP_SEG_MS + opaquePx * MAP_PX_MS + maskPx * MAP_MASK_PX_MS;
+}
+/** 画面 (w x h) に入る四角の点の数 */
+function visiblePx(x, y, w, h, sw, sh) {
+	const cw = Math.min(sw, x + w) - Math.max(0, x);
+	const ch = Math.min(sh, y + h) - Math.max(0, y);
+	return cw > 0 && ch > 0 ? cw * ch : 0;
+}
+function spriteDrawMs(px, flash) {
+	return (SPRITE_BASE_MS + px * SPRITE_PX_MS) * (flash ? SPRITE_FLASH : 1);
+}
+/** コマに透明な点があるか (cb_tilemap_draw の重さ。コマの配列ごとに覚える) */
+var opaqueCache = /* @__PURE__ */ new WeakMap();
+function frameOpaque(f) {
+	let o = opaqueCache.get(f);
+	if (o === void 0) {
+		o = !f.includes(-1);
+		opaqueCache.set(f, o);
+	}
+	return o;
+}
 /** cb_flip: 変わった 8x8 のマス 1 つを液晶へ送る重さと、1 回の分 (実測: 全画面 (2400 マス) を描き替えて 72ms、40x10 (10 マス) で 0.38ms) */
 var FLIP_TILE_MS = .03;
 var FLIP_BASE_MS = .08;
@@ -41069,6 +41232,10 @@ var SandboxEngine = class {
 	speed;
 	t0 = 0;
 	emuMs = 0;
+	/** 待った (time.sleep・cb_frame の待ちなど) 実機の時間の合計。cb_* の重さから待ちを除くのに使う */
+	sleptMs = 0;
+	/** 重さの見積もり (profile のときだけ。run() のたびに作り直す) */
+	prof = null;
 	/** Core0 が描き終わるまでの残り (実機の速さのときだけ使う。drawCost・hookCheck) */
 	drawBusyMs = 0;
 	lastYield = 0;
@@ -41114,6 +41281,22 @@ var SandboxEngine = class {
 	input = null;
 	sprites = /* @__PURE__ */ new Map();
 	tilemap = null;
+	/** cb_asset() の絵を登録したスプライトの番号 (描く重さが違う) */
+	flashSprites = /* @__PURE__ */ new Set();
+	/** cb_asset() で返した中身 (cb_sprite に来た bytes が内蔵素材かを見る) */
+	assetBytes = /* @__PURE__ */ new Set();
+	isAssetBytes(b) {
+		for (const a of this.assetBytes) {
+			if (a.length !== b.length) continue;
+			let same = true;
+			for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) {
+				same = false;
+				break;
+			}
+			if (same) return true;
+		}
+		return false;
+	}
 	assetPacks = /* @__PURE__ */ new Map();
 	/** パックごとの素材の一覧 (cb_asset で使うときに読む) */
 	assetLists = /* @__PURE__ */ new Map();
@@ -41166,9 +41349,12 @@ var SandboxEngine = class {
 		const g = globalThis;
 		g.__cbHookCheck = (loops, blocks, ops, calls) => this.hookCheck(loops, blocks ?? 0, ops ?? -1, calls ?? 0);
 		g.__cbGcDone = (usedBytes) => {
-			if (this.speed === "device") this.emuMs += deviceGcMs(usedBytes / 1024);
+			if (this.speed !== "device") return;
+			const ms = deviceGcMs(usedBytes / 1024);
+			this.emuMs += ms;
+			this.prof?.add("gc", ms, 1);
 		};
-		g.__cbNowMs = () => this.speed === "device" ? this.t0 + Math.max(this.emuMs, this.elapsed()) : now();
+		g.__cbNowMs = () => this.speed === "device" ? Math.round((this.t0 + Math.max(this.emuMs, this.elapsed())) * 1e3) / 1e3 : now();
 		g.__cbHookYield = () => this.hookYield();
 		g.__cbSleep = (ms) => this.sleep(ms);
 		g.__cbDelayUs = (us) => this.delayUs(us);
@@ -41211,7 +41397,9 @@ var SandboxEngine = class {
 		const M = this.M;
 		this.t0 = now();
 		this.emuMs = 0;
+		this.sleptMs = 0;
 		this.drawBusyMs = 0;
+		this.prof = this.o.profile ? new FrameProfiler() : null;
 		this.seenPress = new Map(this.pressSeq);
 		this.seenRelease = new Map(this.releaseSeq);
 		this.frameMode = false;
@@ -41252,6 +41440,7 @@ var SandboxEngine = class {
 			const extra = await exec(extraPrelude);
 			if (extra !== 0) return extra;
 		}
+		this.cost(Math.round(compileMs(M.lengthBytesUTF8(code))));
 		const rc = await exec(code);
 		this.present(true);
 		this.flushParts();
@@ -41390,6 +41579,10 @@ var SandboxEngine = class {
 			const overlap = Math.min(alloc, this.drawBusyMs);
 			this.drawBusyMs = Math.max(0, this.drawBusyMs - py);
 			this.emuMs += py + overlap * DRAW_CONTENTION;
+			if (this.prof) {
+				this.prof.add(PROF_PYTHON, py - alloc);
+				this.prof.add(PROF_ALLOC, alloc + overlap * DRAW_CONTENTION);
+			}
 		}
 		if (this.stopRequested || this.frozen) return 1;
 		const t = now();
@@ -41410,6 +41603,8 @@ var SandboxEngine = class {
 	async sleep(ms) {
 		const target = Math.max(this.emuMs, this.elapsed()) + ms;
 		this.emuMs = target;
+		this.sleptMs += ms;
+		this.prof?.add(PROF_SLEEP, ms);
 		this.present(false);
 		this.flushParts();
 		while (!this.stopRequested) {
@@ -41430,6 +41625,8 @@ var SandboxEngine = class {
 		const ms = Math.max(0, us) / 1e3;
 		if (this.speed === "device") {
 			this.emuMs = Math.max(this.emuMs, this.elapsed()) + ms;
+			this.sleptMs += ms;
+			this.prof?.add(PROF_SLEEP, ms);
 			return;
 		}
 		const end = now() + ms;
@@ -41573,11 +41770,22 @@ var SandboxEngine = class {
 			if (spec && (args.length < spec[0] || args.length > spec[1])) throw new PyError("TypeError", spec[0] === spec[1] ? `function takes ${spec[0]} positional arguments but ${args.length} were given` : `function expected at most ${spec[1]} arguments, got ${args.length}`);
 			const h = this.handlers[name];
 			if (!h) throw new PyError("NotImplementedError", this.o.lang === "ja" ? `${name} は CB Sandbox では使えません` : `${name} is not available in CB Sandbox`);
+			const prof = this.prof;
+			const timed = prof !== null && name !== "cb_frame" && name !== "cb_input" && !name.startsWith("sc_") && name !== "unsupported";
+			const emu0 = this.emuMs;
+			const slept0 = this.sleptMs;
+			const tally = () => {
+				if (timed) prof.add(name === "_cb_cost" ? PROF_FILE : name, this.emuMs - emu0 - (this.sleptMs - slept0), 1);
+			};
 			const r = h(...args);
 			if (r instanceof Promise) {
 				if (!isAsync) throw new Error("internal: async handler called synchronously: " + name);
-				return r.then((v) => write(encodeValue(v ?? null)), (e) => write(encodeError(e)));
+				return r.then((v) => {
+					tally();
+					return write(encodeValue(v ?? null));
+				}, (e) => write(encodeError(e)));
 			}
+			tally();
 			return write(encodeValue(r ?? null));
 		} catch (e) {
 			return write(encodeError(e));
@@ -41859,9 +42067,11 @@ var SandboxEngine = class {
 			if (this.fb.gadget && f > 15) f = 15;
 			const period = 1e3 / f;
 			const t = Math.max(this.emuMs, this.elapsed());
+			this.prof?.frameStart(t, this.frameNo, period);
 			if (this.frameNext === null) this.frameNext = t;
 			if (t < this.frameNext && await this.sleep(this.frameNext - t)) throw new PyError("KeyboardInterrupt", "");
 			const t2 = Math.max(this.emuMs, this.elapsed());
+			this.prof?.frameEnd(t2);
 			this.frameNext += period;
 			if (t2 > this.frameNext + period) this.frameNext = t2 + period;
 			if (this.frameMode) {
@@ -42300,21 +42510,29 @@ var SandboxEngine = class {
 		h.cb_sprite = (id, data) => {
 			this.cost(CALL_COST_MS);
 			const sid = spriteId(id);
+			let frames = 0;
 			try {
-				this.sprites.set(sid, decodeCbs(bytes(data)));
+				const b = bytes(data);
+				const sp = decodeCbs(b);
+				this.sprites.set(sid, sp);
+				frames = sp.frames.length;
+				if (this.isAssetBytes(b)) this.flashSprites.add(sid);
+				else this.flashSprites.delete(sid);
 			} catch (e) {
 				if (e instanceof PyError) throw e;
 				throw new PyError("ValueError", e.message);
 			}
 			if (this.tilemap?.id === sid) this.tilemap = { ...this.tilemap };
+			return frames;
 		};
 		h.cb_sprite_w = (id) => sprite(id).w;
 		h.cb_sprite_h = (id) => sprite(id).h;
 		h.cb_sprite_draw = (id, x, y, frame = 0, flags = 0) => {
 			this.needFullscreen("cb_sprite_draw");
 			const im = spriteImage(sprite(id), int(frame), int(flags));
-			this.drawCost(DRAW_COST_MS);
-			this.fb.blit(im.img, im.w, im.h, int(x) - this.camX, int(y) - this.camY);
+			const dx = int(x) - this.camX, dy = int(y) - this.camY;
+			this.drawCost(spriteDrawMs(visiblePx(dx, dy, im.w, im.h, this.fb.w, this.fb.h), this.flashSprites.has(spriteId(id))));
+			this.fb.blit(im.img, im.w, im.h, dx, dy);
 		};
 		h.cb_sprite_rotate = (id, cx, cy, angle, scale = 1, frame = 0, flags = 0) => {
 			this.needFullscreen("cb_sprite_rotate");
@@ -42322,17 +42540,25 @@ var SandboxEngine = class {
 			const base = spriteImage(sprite(id), int(frame), fl & 11);
 			const sc = (typeof scale === "number" ? scale : 1) * (fl & 4 ? 2 : 1);
 			const im = rotatedImage(base, typeof angle === "number" ? angle : 0, sc);
-			this.drawCost(DRAW_COST_MS);
+			this.drawCost(ROTATE_BASE_MS + base.w * base.h * sc * sc * ROTATE_PX_MS);
 			this.fb.blit(im.img, im.w, im.h, int(cx) - this.camX - (im.w >> 1), int(cy) - this.camY - (im.h >> 1));
 		};
 		h.cb_sprite_hit = (id1, x1, y1, id2, x2, y2, f1 = 0, fl1 = 0, f2 = 0, fl2 = 0) => {
-			this.cost(CALL_COST_MS);
+			this.cost(HIT_BASE_MS);
 			const a = spriteImage(sprite(id1), int(f1), int(fl1));
 			const b = spriteImage(sprite(id2), int(f2), int(fl2));
 			const ax = int(x1), ay = int(y1), bx = int(x2), by = int(y2);
 			const l = Math.max(ax, bx), t = Math.max(ay, by);
 			const r = Math.min(ax + a.w, bx + b.w), bt = Math.min(ay + a.h, by + b.h);
-			for (let yy = t; yy < bt; yy++) for (let xx = l; xx < r; xx++) if (a.img[(yy - ay) * a.w + (xx - ax)] !== -1 && b.img[(yy - by) * b.w + (xx - bx)] !== -1) return true;
+			let seen = 0;
+			for (let yy = t; yy < bt; yy++) for (let xx = l; xx < r; xx++) {
+				seen++;
+				if (a.img[(yy - ay) * a.w + (xx - ax)] !== -1 && b.img[(yy - by) * b.w + (xx - bx)] !== -1) {
+					this.cost(seen * HIT_PX_MS);
+					return true;
+				}
+			}
+			this.cost(seen * HIT_PX_MS);
 			return false;
 		};
 		h.cb_asset = async (name) => {
@@ -42352,7 +42578,9 @@ var SandboxEngine = class {
 				data = await this.o.host.loadAssetPack(pack.file);
 				this.assetPacks.set(pack.file, data);
 			}
-			return new ExternalBytes(data.subarray(a.off, a.off + a.len));
+			const out = data.subarray(a.off, a.off + a.len);
+			this.assetBytes.add(out);
+			return new ExternalBytes(out);
 		};
 		h.cb_tilemap = (id, data, a, b) => {
 			this.cost(CALL_COST_MS);
@@ -42435,6 +42663,9 @@ var SandboxEngine = class {
 			const SY = ((sy === null ? this.camY : int(sy)) % mh + mh) % mh;
 			const n = s.frames.length;
 			const px = this.fb.px;
+			const big = s.w > 16 || s.h > 16;
+			let opaquePx = 0;
+			let maskPx = 0;
 			for (let yy = Math.max(0, Y); yy < y1; yy++) {
 				const my = (SY + yy) % mh;
 				const r = Math.floor(my / s.h);
@@ -42446,13 +42677,19 @@ var SandboxEngine = class {
 					for (const layer of tm.layers) {
 						const v = layer[r * tm.cols + c];
 						if (v === 255) continue;
-						const p = s.frames[v % n][ty * s.w + tx];
+						const f = s.frames[v % n];
+						if (!big && frameOpaque(f)) opaquePx++;
+						else maskPx++;
+						const p = f[ty * s.w + tx];
 						if (p !== -1) px[fb.index(xx, yy)] = p;
 					}
 				}
 			}
 			this.fb.dirty = true;
-			this.drawCost(DRAW_COST_MS);
+			const dw = Math.max(0, x1 - Math.max(0, X)), dh = Math.max(0, y1 - Math.max(0, Y));
+			const ox = (SX + Math.max(0, X)) % mw % s.w, oy = (SY + Math.max(0, Y)) % mh % s.h;
+			const segs = dw && dh ? Math.ceil((ox + dw) / s.w) * Math.ceil((oy + dh) / s.h) : 0;
+			this.drawCost(DRAW_COST_MS + tilemapMs(segs, opaquePx, maskPx));
 		};
 		const tileAt = (x, y) => {
 			const { tm, s } = map();
@@ -42589,6 +42826,19 @@ function noticeText(name, kind, lang) {
 function sleepMs(ms) {
 	return new Promise((r) => setTimeout(r, ms));
 }
+/** import する .py の 1KB あたりの読む分 (コンパイルの分は compileMs で足す) */
+var IMPORT_PY_KB_MS = 1.5;
+/** import する .mpy の 1KB あたり (SD から読む + 読み込む。コンパイルしない) */
+var IMPORT_MPY_KB_MS = 5.3;
+/** ソースのコンパイルの 1KB あたり (1 次の項) */
+var COMPILE_KB_MS = 52.4;
+/** ソースのコンパイルの KB の 2 乗あたり (大きいほど重くなる分) */
+var COMPILE_KB2_MS = .84;
+/** 実機で bytes バイトの .py のソースをコンパイルする時間 (ms)。エディタで開いた main.py・import・compile() / exec() / eval() */
+function compileMs(bytes) {
+	const kb = bytes / 1024;
+	return COMPILE_KB_MS * kb + COMPILE_KB2_MS * kb * kb;
+}
 /** import と open() に実機の SD の重さを足す Python (__main__ に名前を残さない)。
 *  実機のフラッシュの py_modules (free) と、ファイルのないモジュール (組み込み) は足さない */
 function fileCostPrelude(free) {
@@ -42603,6 +42853,9 @@ function fileCostPrelude(free) {
 		"            return os.stat(p)[6]",
 		"        except OSError:",
 		"            return 0",
+		"    def comp(n):",
+		`        kb = n / 1024`,
+		`        return ${n(COMPILE_KB_MS)} * kb + ${n(COMPILE_KB2_MS)} * kb * kb`,
 		"    def sd_paths():",
 		"        return [d for d in sys.path if d != '.frozen']",
 		"    def imp(name, *a):",
@@ -42629,7 +42882,12 @@ function fileCostPrelude(free) {
 		"                if p == d or (p == '' and d == cwd):",
 		"                    break",
 		"                k += 1",
-		`            cost(k * ${n(110)} + ${n(193)} + size(f) / 1024 * ${n(4)})`,
+		"            b = size(f)",
+		"            if f.endswith('.mpy'):",
+		`                c = b / 1024 * ${n(IMPORT_MPY_KB_MS)}`,
+		"            else:",
+		`                c = b / 1024 * ${n(IMPORT_PY_KB_MS)} + comp(b)`,
+		`            cost(k * ${n(110)} + ${n(193)} + c)`,
 		"        return m",
 		"    def open(p, mode='r', *a, **k):",
 		"        try:",
@@ -42642,6 +42900,26 @@ function fileCostPrelude(free) {
 		`            c += size(p) / 1024 * ${n(8)}`,
 		"        cost(c)",
 		"        return fo",
+		"    def src_cost(src):",
+		"        if isinstance(src, str):",
+		"            cost(comp(len(src.encode())))",
+		"        elif isinstance(src, (bytes, bytearray)):",
+		"            cost(comp(len(src)))",
+		"    comp0 = builtins.compile",
+		"    exec0 = builtins.exec",
+		"    eval0 = builtins.eval",
+		"    def compile(src, *a, **k):",
+		"        src_cost(src)",
+		"        return comp0(src, *a, **k)",
+		"    def exec(src, *a):",
+		"        src_cost(src)",
+		"        return exec0(src, *a)",
+		"    def eval(src, *a):",
+		"        src_cost(src)",
+		"        return eval0(src, *a)",
+		"    builtins.compile = compile",
+		"    builtins.exec = exec",
+		"    builtins.eval = eval",
 		"    builtins.__import__ = imp",
 		"    builtins.open = open",
 		"import _cb",
@@ -42717,8 +42995,10 @@ var FRAME_HOOK_PRELUDE = [
 	"  def cb_frame(fps=30):",
 	"    n = _sc_cb.call('sc_frame_pre')",
 	"    if n % 300 == 0:",
+	"      _sc_cb.call('sc_mute', 1)",
 	"      _sc_gc.collect()",
 	"      _sc_cb.call('sc_heap', _sc_gc.mem_free(), 1)",
+	"      _sc_cb.call('sc_mute', 0)",
 	"    elif n % 30 == 1:",
 	"      _sc_cb.call('sc_heap', _sc_gc.mem_free(), 0)",
 	"    return f(fps)",
@@ -42798,6 +43078,7 @@ var VirtualRun = class {
 			lang: "ja",
 			speed: "device",
 			saveJson: o.saveJson,
+			profile: o.profile,
 			host: {
 				stdout: (s) => o.stdout?.(s),
 				stderr: (s) => o.stderr?.(s),
@@ -42836,6 +43117,9 @@ var VirtualRun = class {
 					} : null;
 				},
 				sc_adc: (pin, v) => this.engine.setAdc(Number(pin), Number(v)),
+				sc_mute: (on) => {
+					if (this.engine.prof) this.engine.prof.muted = !!on;
+				},
 				sc_has_color: (x, y, w, h, c) => {
 					const px = this.engine.shownPixels();
 					for (let yy = Number(y); yy < Number(y) + Number(h) && yy < 320; yy++) for (let xx = Number(x); xx < Number(x) + Number(w) && xx < 480; xx++) if (px[yy * 480 + xx] === c) return true;
@@ -42891,6 +43175,7 @@ var VirtualRun = class {
 		const prelude = scenePrelude(this.o.scene, Object.keys(this.env.functions)) + (this.o.extraPrelude ?? "");
 		const perf = globalThis.performance;
 		const realNow = perf.now;
+		this.clock = -Math.round(compileMs(new TextEncoder().encode(code).length));
 		const realDateNow = Date.now;
 		perf.now = () => this.clock;
 		Date.now = () => FIXED_EPOCH_MS + Math.floor(this.clock);
@@ -43050,6 +43335,7 @@ async function simulate(o) {
 		scene: plan.scene,
 		timeline: plan.timeline,
 		extraPrelude: FRAME_HOOK_PRELUDE + SIM_HELPERS_PRELUDE,
+		profile: true,
 		runDir: o.runDir,
 		saveJson: o.saveJson,
 		stdout: (s) => {
@@ -43138,6 +43424,7 @@ async function simulate(o) {
 			minFreeKb: minFree === null ? null : Math.round(minFree / 1024),
 			minFreeAfterGcKb: minFreeGc === null ? null : Math.round(minFreeGc / 1024)
 		},
+		perf: v.engine.prof?.report() ?? null,
 		shots,
 		missedShots: pendingShots.filter((s) => !s.done).map((s) => s.label),
 		saveJson,

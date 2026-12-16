@@ -9,6 +9,7 @@
 import path from 'node:path';
 import readline from 'node:readline';
 import { OUT_ROOT, assetImage, assetsText, firmwareVersion, inlineTarget, loadSim, loadTarget, readScript, resultJson, runSim, writeOut } from './core.mjs';
+import { buildMpy, mpyJobs } from './mpy.mjs';
 
 // 標準出力を汚さない (Vite などの console.log は標準エラーへ)
 console.log = console.info = console.warn = console.debug = (...a) => process.stderr.write(a.map(String).join(' ') + '\n');
@@ -45,6 +46,7 @@ const RUN_DESCRIPTION = `cb-1 (RP2350 の MicroPython 学習デバイス) のプ
         if 'player' in g and f % 60 == 0: sim_log('hp', g['player'].hp)
 
 status: done (自分で終わった)・error (例外)・timeout (台本の終わりまでまだ動いていた。ふつうのゲームはこれ)・stopped (sim_stop)。
+perf は重さの見積もり: 1 フレームの長さ (avgMs・p95Ms・maxMs、待った分は除く)・budgetMs (cb_frame の fps の 1 フレーム) を超えた数 overBudget・起動 startupMs・名前ごとの重さ totals (cb_* の関数・python・alloc・gc・file。perFrameMs は 1 フレームあたり)・重かったフレームの内訳 slowest。実機で測った 1 回の重さから出した目安で、1〜2 割ずれることがある。重いときは totals の上から減らす (全画面の cb_tilemap_draw・全画面が変わる cb_flip が重い)。
 見た目・ロジック・エラーはここで確かめられるが、速さ・音の聞こえ方・手触り (押し心地・難しさ) は実機で確かめること。実機でしか動かない機能 (I2C・通信・SD の WAV など) はお知らせ (notices) を出して何もせずに続ける。`;
 
 const TOOLS = [
@@ -66,6 +68,21 @@ const TOOLS = [
         save: { type: 'string', description: 'cb_save / cb_load の始めの中身 (save.json の文字列)' },
         out: { type: 'string', description: 'result.json と PNG を書くフォルダ (省略時 cbsim-out/mcp/。リポジトリの中では website/.cbsim-out/mcp/)' },
         images: { type: 'string', enum: ['all', 'end', 'none'], description: `返す画像 (既定 all。多いときは最後の ${MAX_IMAGES} 枚)` },
+      },
+    },
+  },
+  {
+    name: 'mpy',
+    description: `.py を .mpy (前もってコンパイルした形) にして書く。実機のファームと同じ版の mpy-cross なので、そのまま実機の SD に置ける。
+大きなプログラムは、ライブラリを .mpy にすると import が速く (64KB の .py は 7 秒・.mpy は 0.5 秒)、コンパイルのメモリも使わない。
+path が .py なら隣に .mpy を、フォルダなら src/*.py を lib/*.mpy に (src/ がなければフォルダの *.py を同じフォルダに。main.py は除く)。out で書く先のフォルダを変えられる。
+実機の import は 1 ファイル 64KB までなので、超えたものは NG と出る (ファイルを分ける)。構文の誤りは SyntaxError の文と行を返す。`,
+    inputSchema: {
+      type: 'object',
+      required: ['path'],
+      properties: {
+        path: { type: 'string', description: '.py ファイルかフォルダのパス (絶対パスがよい)' },
+        out: { type: 'string', description: '.mpy を書くフォルダ (省略時は上の決まり)' },
       },
     },
   },
@@ -140,6 +157,12 @@ async function callTool(name, args) {
     return { content: [{ type: 'text', text: sim.functionsCatalog() }], isError: false };
   }
   if (name === 'run') return await callRun(args ?? {});
+  if (name === 'mpy') {
+    const a = args ?? {};
+    if (typeof a.path !== 'string' || !a.path) throw new Error('path に .py かフォルダを渡す');
+    const r = await buildMpy(mpyJobs(path.resolve(a.path), typeof a.out === 'string' && a.out ? path.resolve(a.out) : undefined));
+    return { content: [{ type: 'text', text: r.text }], isError: !r.ok };
+  }
   if (name === 'assets') {
     const a = args ?? {};
     return { content: [{ type: 'text', text: await assetsText(a) }], isError: false };

@@ -11,7 +11,7 @@
     "tone 850Hz 20ms": 1
    },
    "frames": 0,
-   "ms": 1511,
+   "ms": 1515,
    "heap": {
     "totalKb": 1024,
     "minFreeKb": null,
@@ -20,7 +20,7 @@
    "shots": [
     {
      "label": "end",
-     "ms": 1501,
+     "ms": 1505,
      "frame": 0,
      "png": "26cedd858c1a4f6a"
     }
@@ -39,7 +39,7 @@
    "notices": [],
    "soundCounts": {},
    "frames": 0,
-   "ms": 0,
+   "ms": -7,
    "heap": {
     "totalKb": 1024,
     "minFreeKb": null,
@@ -48,7 +48,7 @@
    "shots": [
     {
      "label": "end",
-     "ms": 0,
+     "ms": -7,
      "frame": 0,
      "png": "f39512cb2803c36c"
     }
@@ -62,7 +62,7 @@
    "notices": [],
    "soundCounts": {},
    "frames": 0,
-   "ms": 17,
+   "ms": 20,
    "heap": {
     "totalKb": 1024,
     "minFreeKb": null,
@@ -71,7 +71,7 @@
    "shots": [
     {
      "label": "end",
-     "ms": 17,
+     "ms": 20,
      "frame": 0,
      "png": "bd1f3498e48bc36e"
     }
@@ -113,7 +113,7 @@
     "midi_stop": 1
    },
    "frames": 0,
-   "ms": 517,
+   "ms": 520,
    "heap": {
     "totalKb": 1024,
     "minFreeKb": null,
@@ -122,7 +122,7 @@
    "shots": [
     {
      "label": "end",
-     "ms": 517,
+     "ms": 520,
      "frame": 0,
      "png": "c8f9f5f5d8d6e13c"
     }
@@ -136,22 +136,22 @@
    "notices": [],
    "soundCounts": {},
    "frames": 121,
-   "ms": 4067,
+   "ms": 4070,
    "heap": {
     "totalKb": 1024,
-    "minFreeKb": 982,
+    "minFreeKb": 980,
     "minFreeAfterGcKb": null
    },
    "shots": [
     {
      "label": "walking",
-     "ms": 2067,
+     "ms": 2071,
      "frame": 61,
      "png": "5d9d9943a8b3631b"
     },
     {
      "label": "end",
-     "ms": 4067,
+     "ms": 4070,
      "frame": 121,
      "png": "d8c31783500c5b03"
     }
@@ -168,22 +168,22 @@
     "sfx explode": 4
    },
    "frames": 149,
-   "ms": 5016,
+   "ms": 5019,
    "heap": {
     "totalKb": 1024,
-    "minFreeKb": 937,
+    "minFreeKb": 935,
     "minFreeAfterGcKb": null
    },
    "shots": [
     {
      "label": "2500ms",
-     "ms": 2507,
+     "ms": 2500,
      "frame": 74,
      "png": "d0d3fcf1e744bb79"
     },
     {
      "label": "end",
-     "ms": 5006,
+     "ms": 5010,
      "frame": 149,
      "png": "94a97d5e96663ae9"
     }
@@ -197,7 +197,7 @@
    "notices": [],
    "soundCounts": {},
    "frames": 0,
-   "ms": 89,
+   "ms": 107,
    "heap": {
     "totalKb": 1024,
     "minFreeKb": null,
@@ -206,7 +206,7 @@
    "shots": [
     {
      "label": "end",
-     "ms": 89,
+     "ms": 107,
      "frame": 0,
      "png": "517dc9b521490597"
     }
@@ -220,7 +220,7 @@
    "notices": [],
    "soundCounts": {},
    "frames": 0,
-   "ms": 200,
+   "ms": 202,
    "heap": {
     "totalKb": 1024,
     "minFreeKb": null,
@@ -229,11 +229,36 @@
    "shots": [
     {
      "label": "end",
-     "ms": 200,
+     "ms": 202,
      "frame": 0,
      "png": "74e54b43e5a22f89"
     }
    ]
+  },
+  "mpy": {
+   "status": "done",
+   "stopReason": null,
+   "error": null,
+   "stdout": "mpy 42 True\n",
+   "notices": [],
+   "soundCounts": {},
+   "frames": 0,
+   "ms": 324,
+   "heap": {
+    "totalKb": 1024,
+    "minFreeKb": null,
+    "minFreeAfterGcKb": null
+   },
+   "shots": [
+    {
+     "label": "end",
+     "ms": 324,
+     "frame": 0,
+     "png": "4cac17db90d68365"
+    }
+   ],
+   "mpyOk": true,
+   "mpy": "2fcfc5c051fff9c1"
   }
  },
  "assets": {
@@ -250,6 +275,7 @@
   "protocol": "2025-06-18",
   "tools": [
    "run",
+   "mpy",
    "functions",
    "assets",
    "asset_image"
@@ -261,6 +287,7 @@
   },
   "functionsHasAssetHint": true,
   "assets": "ae43a043268bbb42",
-  "assetImage": "bacbd7c29789a975"
+  "assetImage": "bacbd7c29789a975",
+  "mpy": true
  }
 }

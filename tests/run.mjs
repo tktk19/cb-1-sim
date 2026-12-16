@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assetImage, assetsText, closeSim, inlineTarget, loadTarget, readScript, runSim } from '../core.mjs';
+import { buildMpy, mpyJobs } from '../mpy.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -49,7 +50,27 @@ const MUST = {
   big_code: f => f.status === 'done' && /^done \d+\n$/.test(f.stdout),
   bouncing_ball: f => !f.error && f.ms >= 1500,
   star_shooter: f => f.status === 'timeout' && !f.error && f.shots.length === 2,
+  mpy: f => f.status === 'done' && f.stdout === 'mpy 42 True\n' && f.mpyOk,
 };
+
+/** src/*.py → lib/*.mpy with the bundled mpy-cross, then run a main.py that imports the .mpy (and gets a SyntaxError for a broken file) */
+async function mpyCase() {
+  const dir = path.join(ROOT, 'cbsim-out', 'selftest-mpy');
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'src', 'calc.py'), 'def answer(a, b):\n    return a * b\n');
+  fs.writeFileSync(path.join(dir, 'main.py'), 'import calc\nprint("mpy", calc.answer(6, 7), calc.__file__.endswith(".mpy"))\n');
+  const built = await buildMpy(mpyJobs(dir));
+  fs.rmSync(path.join(dir, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'bad.py'), 'def f(:\n  pass\n');
+  const bad = await buildMpy(mpyJobs(path.join(dir, 'bad.py')));
+  const f = fingerprint(await runSim({ target: loadTarget(dir), script: { until: 2000 } }));
+  return {
+    ...f,
+    mpyOk: built.ok && built.results.length === 1 && !bad.ok && /SyntaxError/.test(bad.results[0].error ?? ''),
+    mpy: sha(fs.readFileSync(path.join(dir, 'lib', 'calc.mpy'))),
+  };
+}
 
 /** A 64KB main.py (the editor's limit). Until 2026-12-16 code over 32KB stopped the engine */
 function bigCode() {
@@ -71,6 +92,7 @@ async function runCases() {
     out[name] = fingerprint(r);
   }
   out.big_code = fingerprint(await runSim({ target: inlineTarget(bigCode()), script: { until: 3000 } }));
+  out.mpy = await mpyCase();
   return out;
 }
 
@@ -113,7 +135,7 @@ function mcpCase() {
         if (!line.trim()) continue;
         const m = JSON.parse(line);
         got.set(m.id, m);
-        if (got.size === 6) {
+        if (got.size === 7) {
           clearTimeout(timer);
           p.stdin.end();
           const text = id => got.get(id)?.result?.content?.find(c => c.type === 'text')?.text ?? '';
@@ -126,6 +148,7 @@ function mcpCase() {
             functionsHasAssetHint: text(4).includes('assets'),
             assets: sha(text(5)),
             assetImage: img ? sha(Buffer.from(img.data, 'base64')) : null,
+            mpy: text(7).includes('ok ') && got.get(7)?.result?.isError === false,
           });
         }
       }
@@ -139,6 +162,10 @@ function mcpCase() {
     send({ id: 4, method: 'tools/call', params: { name: 'functions', arguments: {} } });
     send({ id: 5, method: 'tools/call', params: { name: 'assets', arguments: { query: 'slime' } } });
     send({ id: 6, method: 'tools/call', params: { name: 'asset_image', arguments: { name: 'ninja/monster/slime' } } });
+    const mpyDir = path.join(ROOT, 'cbsim-out', 'selftest-mcp-mpy');
+    fs.mkdirSync(mpyDir, { recursive: true });
+    fs.writeFileSync(path.join(mpyDir, 'm.py'), 'x = 1\n');
+    send({ id: 7, method: 'tools/call', params: { name: 'mpy', arguments: { path: path.join(mpyDir, 'm.py') } } });
   });
 }
 
@@ -164,8 +191,8 @@ async function main() {
       bad++;
     }
   }
-  const mcpOk = actual.mcp.tools.join(',') === 'run,functions,assets,asset_image' && actual.mcp.run.status === 'done' &&
-    actual.mcp.run.stdout === 'mcp 42\n' && actual.mcp.run.images === 1 && actual.mcp.functionsHasAssetHint && actual.mcp.assetImage;
+  const mcpOk = actual.mcp.tools.join(',') === 'run,mpy,functions,assets,asset_image' && actual.mcp.run.status === 'done' &&
+    actual.mcp.run.stdout === 'mcp 42\n' && actual.mcp.run.images === 1 && actual.mcp.functionsHasAssetHint && actual.mcp.assetImage && actual.mcp.mpy;
   if (!mcpOk) {
     console.log(`✗ mcp: unexpected result ${JSON.stringify(actual.mcp)}`);
     bad++;
