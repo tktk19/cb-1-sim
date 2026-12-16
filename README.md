@@ -65,6 +65,32 @@ node /path/to/cb-1-sim/cbsim.mjs mpy <.py かフォルダ> [--out フォルダ]
 
 結果は `cbsim-out/<名前>/` に `result.json` と `shot_*.png` で書きます。
 
+## 何が作れるか
+
+cb-1 の実機 (V0.8) で測った値と、AI と作ったハック＆スラッシュ (自動生成のダンジョン 9 階・武器と接辞・ボス 3 体・記録 3 つ、約 5,100 行) からの見立てです。
+
+- **メモリはほぼ壁になりません**。\
+  MicroPython のヒープは 1MB で、上のゲームを動かしても 800KB ほど空いています (シミュレータで見た空きの最小)。\
+  気を付けるのは量より GC の止まりで、毎フレーム list や文字列を作らなければ止まりません。
+- **壁は液晶への転送です**。\
+  タイルマップを全画面に描くのは 8ms ほどですが、画面全体が変わったまま `cb_flip()` で送ると 85ms (12fps ほど) かかります。\
+  `cb_flip()` は変わった所だけを送るので、速さは「毎フレームどれだけの範囲が変わるか」で決まります。
+- **横スクロールは軽く、縦は重い**。\
+  `cb_camera()` で横に動かすと、送るのは新しく見えた端の列だけです (横スクロールのアクションで 50fps ほど)。\
+  縦に毎フレーム動かすと画面全体が変わるので、17fps ほどになります (縦は区画ごとに切り替えると軽くなります)。
+- **大きなプログラムは `.mpy` に**。\
+  64KB の `.py` は実機の import でコンパイルに 7 秒ほどかかりますが、`.mpy` なら 0.5 秒ほどです (`mpy` の道具で作れます)。
+
+| 見込み | ジャンル | 理由 |
+|---|---|---|
+| ◎ そのまま作れる | パズル・カード・ボード・RPG のコマンド戦闘・育成・町づくり・ノベル・リズムゲーム | 毎フレーム変わる範囲が小さい |
+| ○ 工夫すれば作れる | 横スクロールのアクション・見下ろしのアクション・ハクスラ・固定画面のアクション・タワーディフェンス | 横は `cb_camera()` で追い、縦は区画ごとに切り替える |
+| △ 厳しい | 縦スクロールのシューティング・弾の多いシューティング・レース | 画面の多くが毎フレーム変わる。描く範囲や数を割り切る |
+| ✕ 向かない | 3D・画面いっぱいの粒の演出 | 液晶への転送が追いつかない |
+
+シミュレータの重さ (`run` の結果の `perf`) は、これらの実測から出した見積もりです。\
+1 フレームが何 ms で何が重いかを、実機で試す前の目安にしてください。
+
 ## 気を付けること
 
 - 時間は実機の速さに寄せた仮想の時計で進むので、何度動かしても同じ結果になります。\
@@ -145,6 +171,32 @@ For a folder, `mpy` compiles `src/*.py` to `lib/*.mpy` (without `src/`, the fold
 The device imports files up to 64KB, so larger ones are reported as NG.
 
 Results go to `cbsim-out/<name>/`: `result.json` and `shot_*.png`.
+
+### What you can make
+
+Estimates from measurements on a cb-1 (V0.8) and from a hack-and-slash game made with an AI agent
+(nine generated dungeon floors, weapons with affixes, three bosses, three save slots; about 5,100 lines).
+
+- **Memory is rarely the limit.** The MicroPython heap is 1MB, and about 800KB stays free while that game runs (the lowest free amount seen in the simulator).
+  Watch GC pauses rather than size: if you do not create lists or strings every frame, there are no pauses.
+- **The limit is sending pixels to the LCD.** Drawing a full-screen tile map takes about 8ms, but sending a fully changed
+  screen with `cb_flip()` takes 85ms (about 12fps). `cb_flip()` sends only what changed, so speed depends on how much
+  of the screen changes each frame.
+- **Horizontal scrolling is cheap, vertical is not.** Moving sideways with `cb_camera()` sends only the newly visible edge
+  columns (about 50fps in a side-scrolling action game). Scrolling vertically every frame changes the whole screen (about 17fps);
+  switch screens by area vertically instead.
+- **Put large programs in `.mpy`.** Importing a 64KB `.py` on the device spends about 7 s compiling; a `.mpy` loads in
+  about 0.5 s (make them with the `mpy` tool).
+
+| Outlook | Genres | Why |
+|---|---|---|
+| Easy | Puzzle, card and board games, turn-based RPG battles, raising sims, town building, visual novels, rhythm games | Little of the screen changes each frame |
+| Doable with care | Side-scrolling and top-down action, hack-and-slash, single-screen action, tower defense | Follow sideways with `cb_camera()`, switch vertically by area |
+| Hard | Vertical shooters, bullet-heavy shooters, racing | Much of the screen changes every frame; limit what you draw |
+| Not suited | 3D, full-screen particle effects | The LCD transfer cannot keep up |
+
+The simulator's timing (`perf` in the result of `run`) is an estimate from these measurements:
+use it to see how long a frame takes and what is heavy before trying on the device.
 
 ### Notes
 
