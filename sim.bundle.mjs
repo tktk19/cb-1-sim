@@ -40893,6 +40893,7 @@ var SandboxEngine = class {
 		g.__cbNowMs = () => this.speed === "device" ? this.t0 + Math.max(this.emuMs, this.elapsed()) : now();
 		g.__cbHookYield = () => this.hookYield();
 		g.__cbSleep = (ms) => this.sleep(ms);
+		g.__cbDelayUs = (us) => this.delayUs(us);
 		g.__cbCallRaw = (M, namePtr, argsPtr, len, outLenPtr, isAsync) => this.callRaw(M, namePtr, argsPtr, len, outLenPtr, isAsync);
 		const M = this.M;
 		for (const dir of [
@@ -40948,7 +40949,16 @@ var SandboxEngine = class {
 		this.redrawConsole();
 		this.present(true);
 		const prelude = makePrelude(Object.keys(this.o.functions));
-		const exec = (src) => M.ccall("cb_run", "number", ["string", "number"], [src, M.lengthBytesUTF8(src)], { async: true });
+		const exec = async (src) => {
+			const n = M.lengthBytesUTF8(src);
+			const p = M._malloc(n + 1);
+			M.stringToUTF8(src, p, n + 1);
+			try {
+				return await M.ccall("cb_run", "number", ["number", "number"], [p, n], { async: true });
+			} finally {
+				M._free(p);
+			}
+		};
 		const blocked = checkScriptSecurity(code, this.o.lang);
 		if (blocked) {
 			this.o.host.stderr(blocked);
@@ -41132,6 +41142,20 @@ var SandboxEngine = class {
 		}
 		this.afterYield();
 		return this.takeStop();
+	}
+	/**
+	* time.sleep_us の 1ms 未満 (1ms 以上は sleep)。待たずに、実機の速さのときは数えた実機の時間に足す
+	* (次の VM のフックで実際の時間に合わせる)。速さを合わせないときは本当に少し回る。
+	* performance.now が進まない仮想の時計 (cbsim) でも抜けるよう、回る回数に上限を付ける
+	*/
+	delayUs(us) {
+		const ms = Math.max(0, us) / 1e3;
+		if (this.speed === "device") {
+			this.emuMs = Math.max(this.emuMs, this.elapsed()) + ms;
+			return;
+		}
+		const end = now() + ms;
+		for (let i = 0; i < 1e6 && now() < end; i++);
 	}
 	afterYield() {
 		const t = now();
