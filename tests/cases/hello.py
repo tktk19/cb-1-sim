@@ -1,0 +1,8 @@
+# 文字・図形・print (いちばん基本の描画と出力)
+cb_cls(C_BLACK)
+cb_text(10, 10, "こんにちは cb-1", C_WHITE, 2)
+cb_fill_rect(10, 60, 100, 40, C_RED)
+cb_draw_rect(130, 60, 100, 40, C_GREEN)
+cb_draw_circle(300, 80, 30, C_YELLOW)
+cb_draw_line(10, 140, 470, 140, C_CYAN)
+print("hello", 1 + 2)

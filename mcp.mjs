@@ -4,11 +4,11 @@
 //
 //   node scripts/cbsim/mcp.mjs      (website/ で。npm run cbsim-mcp でも同じ)
 //
-// 道具: run (動かす)・functions (使える cb_* と定数の一覧)。
+// 道具: run (動かす)・functions (使える cb_* と定数の一覧)・assets (内蔵素材と内蔵の音の名前の一覧)・asset_image (内蔵素材の絵)。
 // MCP の取り決め (JSON-RPC 2.0 を 1 行ずつ) は小さいので、SDK を使わずにここで書く。標準出力は MCP の通信だけに使う。
 import path from 'node:path';
 import readline from 'node:readline';
-import { OUT_ROOT, firmwareVersion, inlineTarget, loadSim, loadTarget, readScript, resultJson, runSim, writeOut } from './core.mjs';
+import { OUT_ROOT, assetImage, assetsText, firmwareVersion, inlineTarget, loadSim, loadTarget, readScript, resultJson, runSim, writeOut } from './core.mjs';
 
 // 標準出力を汚さない (Vite などの console.log は標準エラーへ)
 console.log = console.info = console.warn = console.debug = (...a) => process.stderr.write(a.map(String).join(' ') + '\n');
@@ -74,6 +74,36 @@ const TOOLS = [
     description: 'cb-1 の MicroPython で使える cb_* の関数 (引数・1 行の説明) と定数 (キー・色) の一覧。プログラムを書く前と、名前を確かめたいときに見る。',
     inputSchema: { type: 'object', properties: {} },
   },
+  {
+    name: 'assets',
+    description: `内蔵素材 (cb_asset("名前") で使うドット絵・タイルセット。約 2,000 個) と内蔵の音 ("@sfx/…" の効果音・"@bgm/…" の BGM) の名前の一覧。名前は当てずっぽうで書かず、ここで探す。
+引数なし: パックごとの種類と数・音の数の見出し。pack と category (見出しの「種類」) で名前・大きさ・コマ数・コマの並びの注を返す。query は名前の一部で探す (パックをまたいで)。sounds=true で音の一覧。長いときは offset で続き。`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pack: { type: 'string', description: 'パック (ninja・dungeon・tiny・shmup・space・sunny・cards・bit・car)' },
+        category: { type: 'string', description: '種類 (char・monster・tiles など。見出しに出る名前)' },
+        query: { type: 'string', description: '名前の一部 (例 "slime"・"tree")' },
+        sounds: { type: 'boolean', description: 'true で内蔵の音の一覧 (query で絞れる)' },
+        offset: { type: 'number', description: '一覧の何番目から (既定 0)' },
+        limit: { type: 'number', description: '一覧の数 (既定 150、500 まで)' },
+      },
+    },
+  },
+  {
+    name: 'asset_image',
+    description: '内蔵素材を番号付きで並べた PNG を返す。スプライトはコマを並べ (下の数字が cb_sprite_draw のコマ)、タイルセットは元の絵の並びのまま (下の数字が cb_tilemap のマップに書くタイルの番号)。透明は市松。キャラの向きと歩くコマ・マップに使うタイルを、絵を見て選ぶのに使う。',
+    inputSchema: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: { type: 'string', description: '素材の名前 (assets で探したもの。例 "ninja/char/samurai")' },
+        from: { type: 'number', description: 'スプライトの最初のコマ (既定 0)' },
+        count: { type: 'number', description: 'スプライトのコマの数 (既定 全部。256 まで)' },
+        scale: { type: 'number', description: '拡大 1〜8 (既定は 1 コマが 32px くらい)' },
+      },
+    },
+  },
 ];
 
 function send(msg) {
@@ -110,6 +140,21 @@ async function callTool(name, args) {
     return { content: [{ type: 'text', text: sim.functionsCatalog() }], isError: false };
   }
   if (name === 'run') return await callRun(args ?? {});
+  if (name === 'assets') {
+    const a = args ?? {};
+    return { content: [{ type: 'text', text: await assetsText(a) }], isError: false };
+  }
+  if (name === 'asset_image') {
+    const a = args ?? {};
+    if (typeof a.name !== 'string' || !a.name) throw new Error('name に素材の名前を渡す (assets で探す)');
+    const o = {};
+    for (const k of ['from', 'count', 'scale']) if (typeof a[k] === 'number') o[k] = a[k];
+    const r = await assetImage(a.name, o);
+    return {
+      content: [{ type: 'text', text: r.text }, { type: 'image', data: Buffer.from(r.png).toString('base64'), mimeType: 'image/png' }],
+      isError: false,
+    };
+  }
   throw Object.assign(new Error(`知らない道具: ${name}`), { rpc: -32602 });
 }
 
@@ -128,7 +173,7 @@ async function handle(msg) {
           protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[1],
           capabilities: { tools: { listChanged: false } },
           serverInfo: SERVER,
-          instructions: 'cb-1 の MicroPython のプログラムを動かして画面・出力・エラーを見る。書く前に functions で関数の名前を、動かすときは run の説明の台本の書き方を見る。',
+          instructions: 'cb-1 の MicroPython のプログラムを動かして画面・出力・エラーを見る。書く前に functions で関数の名前を、内蔵素材・内蔵の音は assets で名前を (絵は asset_image で) 確かめ、動かすときは run の説明の台本の書き方を見る。',
         };
         // 最初の run を待たせないよう、裏でエンジンを読んでおく
         loadSim().catch(e => process.stderr.write(`cbsim: ${e?.stack ?? e}\n`));

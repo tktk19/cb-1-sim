@@ -1,0 +1,31 @@
+# cb-1-sim self test: runs tests/run.mjs on Linux, Windows and macOS with the supported Node.js versions.
+# The results (status, output, errors, sounds, screenshot hashes) must match tests/expected.json.
+# Generated from the cb-1 project (website/scripts/cbsim/pkg/github/test.yml). Do not edit here: changes are made upstream.
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Self test
+        run: node tests/run.mjs

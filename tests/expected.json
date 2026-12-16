@@ -1,0 +1,266 @@
+{
+ "runs": {
+  "bouncing_ball": {
+   "status": "done",
+   "stopReason": "until",
+   "error": null,
+   "stdout": "Graphics Demo: Bouncing Ball (480x320 Fullscreen)...\nGraphics Demo Finished.\n",
+   "notices": [],
+   "soundCounts": {
+    "tone 1200Hz 20ms": 1,
+    "tone 850Hz 20ms": 1
+   },
+   "frames": 0,
+   "ms": 1511,
+   "heap": {
+    "totalKb": 1024,
+    "minFreeKb": null,
+    "minFreeAfterGcKb": null
+   },
+   "shots": [
+    {
+     "label": "end",
+     "ms": 1501,
+     "frame": 0,
+     "png": "26cedd858c1a4f6a"
+    }
+   ]
+  },
+  "error": {
+   "status": "error",
+   "stopReason": null,
+   "error": {
+    "message": "ZeroDivisionError: divide by zero",
+    "line": 3,
+    "source": "program",
+    "hint": "0 で割っています。割る数が 0 にならないよう、if で確かめましょう。"
+   },
+   "stdout": "start\n",
+   "notices": [],
+   "soundCounts": {},
+   "frames": 0,
+   "ms": 0,
+   "heap": {
+    "totalKb": 1024,
+    "minFreeKb": null,
+    "minFreeAfterGcKb": null
+   },
+   "shots": [
+    {
+     "label": "end",
+     "ms": 0,
+     "frame": 0,
+     "png": "f39512cb2803c36c"
+    }
+   ]
+  },
+  "hello": {
+   "status": "done",
+   "stopReason": null,
+   "error": null,
+   "stdout": "hello 3\n",
+   "notices": [],
+   "soundCounts": {},
+   "frames": 0,
+   "ms": 17,
+   "heap": {
+    "totalKb": 1024,
+    "minFreeKb": null,
+    "minFreeAfterGcKb": null
+   },
+   "shots": [
+    {
+     "label": "end",
+     "ms": 17,
+     "frame": 0,
+     "png": "bd1f3498e48bc36e"
+    }
+   ]
+  },
+  "sleep_us": {
+   "status": "done",
+   "stopReason": null,
+   "error": null,
+   "stdout": "a True\nb True\n",
+   "notices": [],
+   "soundCounts": {},
+   "frames": 0,
+   "ms": 35,
+   "heap": {
+    "totalKb": 1024,
+    "minFreeKb": null,
+    "minFreeAfterGcKb": null
+   },
+   "shots": [
+    {
+     "label": "end",
+     "ms": 35,
+     "frame": 0,
+     "png": "8acfac0a78afca8b"
+    }
+   ]
+  },
+  "sound": {
+   "status": "done",
+   "stopReason": null,
+   "error": null,
+   "stdout": "ok\n",
+   "notices": [],
+   "soundCounts": {
+    "midi_file bgm/battle-theme.110547e7ec.mid loop": 1,
+    "play T200 O5 L8 CDEFG": 1,
+    "tone 880Hz 100ms": 1,
+    "midi_stop": 1
+   },
+   "frames": 0,
+   "ms": 517,
+   "heap": {
+    "totalKb": 1024,
+    "minFreeKb": null,
+    "minFreeAfterGcKb": null
+   },
+   "shots": [
+    {
+     "label": "end",
+     "ms": 517,
+     "frame": 0,
+     "png": "c8f9f5f5d8d6e13c"
+    }
+   ]
+  },
+  "sprite_keys": {
+   "status": "timeout",
+   "stopReason": "frames",
+   "error": null,
+   "stdout": "",
+   "notices": [],
+   "soundCounts": {},
+   "frames": 121,
+   "ms": 4067,
+   "heap": {
+    "totalKb": 1024,
+    "minFreeKb": 982,
+    "minFreeAfterGcKb": null
+   },
+   "shots": [
+    {
+     "label": "walking",
+     "ms": 2067,
+     "frame": 61,
+     "png": "5d9d9943a8b3631b"
+    },
+    {
+     "label": "end",
+     "ms": 4067,
+     "frame": 121,
+     "png": "d8c31783500c5b03"
+    }
+   ]
+  },
+  "star_shooter": {
+   "status": "timeout",
+   "stopReason": "until",
+   "error": null,
+   "stdout": "",
+   "notices": [],
+   "soundCounts": {
+    "sfx shoot": 21,
+    "sfx explode": 4
+   },
+   "frames": 149,
+   "ms": 5016,
+   "heap": {
+    "totalKb": 1024,
+    "minFreeKb": 937,
+    "minFreeAfterGcKb": null
+   },
+   "shots": [
+    {
+     "label": "2500ms",
+     "ms": 2507,
+     "frame": 74,
+     "png": "d0d3fcf1e744bb79"
+    },
+    {
+     "label": "end",
+     "ms": 5006,
+     "frame": 149,
+     "png": "94a97d5e96663ae9"
+    }
+   ]
+  },
+  "tilemap": {
+   "status": "done",
+   "stopReason": null,
+   "error": null,
+   "stdout": "tile 41 150\n",
+   "notices": [],
+   "soundCounts": {},
+   "frames": 0,
+   "ms": 89,
+   "heap": {
+    "totalKb": 1024,
+    "minFreeKb": null,
+    "minFreeAfterGcKb": null
+   },
+   "shots": [
+    {
+     "label": "end",
+     "ms": 89,
+     "frame": 0,
+     "png": "517dc9b521490597"
+    }
+   ]
+  },
+  "big_code": {
+   "status": "done",
+   "stopReason": null,
+   "error": null,
+   "stdout": "done 290993\n",
+   "notices": [],
+   "soundCounts": {},
+   "frames": 0,
+   "ms": 200,
+   "heap": {
+    "totalKb": 1024,
+    "minFreeKb": null,
+    "minFreeAfterGcKb": null
+   },
+   "shots": [
+    {
+     "label": "end",
+     "ms": 200,
+     "frame": 0,
+     "png": "74e54b43e5a22f89"
+    }
+   ]
+  }
+ },
+ "assets": {
+  "overview": "dda131b055f8a5f3",
+  "ninjaChar": "17b039dd85cb8591",
+  "sounds": "cf357cf1239f837e",
+  "samuraiPng": {
+   "size": "138x289",
+   "png": "349e5d99d7626d48"
+  },
+  "unknownSuggests": true
+ },
+ "mcp": {
+  "protocol": "2025-06-18",
+  "tools": [
+   "run",
+   "functions",
+   "assets",
+   "asset_image"
+  ],
+  "run": {
+   "status": "done",
+   "stdout": "mcp 42\n",
+   "images": 1
+  },
+  "functionsHasAssetHint": true,
+  "assets": "ae43a043268bbb42",
+  "assetImage": "bacbd7c29789a975"
+ }
+}

@@ -4,24 +4,34 @@
 //   npm run cbsim -- run <main.py か プロジェクトのフォルダ> [--script 台本.json] [--until 60000 | --frames 3000]
 //                        [--seed 1] [--shots 1000,f300] [--out 出力のフォルダ] [--main hs_main.py] [--save save.json]
 //   npm run cbsim -- functions          使える cb_* と定数の一覧
+//   npm run cbsim -- assets [--pack ninja] [--category char] [--query 名前の一部] [--sounds] [--offset n] [--limit n]
+//                                        内蔵素材・内蔵の音の一覧 (引数なしで見出し)
+//   npm run cbsim -- asset-image <名前> [--from n] [--count n] [--scale n] [--out 絵.png]
+//                                        内蔵素材を番号付きで並べた PNG
 //
 // 書き出すもの (--out、省略時は website/.cbsim-out/<名前>/): result.json・shot_<時刻>.png・save.json (cb_save が変えたとき)。
 // 台本の書き方は README.md。計画: docs/plans/game_dev_kit_ai_sim_plan.md
 import fs from 'node:fs';
 import path from 'node:path';
-import { OUT_ROOT, closeSim, loadSim, loadTarget, readScript, runSim, writeOut } from './core.mjs';
+import { OUT_ROOT, assetImage, assetsText, closeSim, loadSim, loadTarget, readScript, runSim, writeOut } from './core.mjs';
 
 const USAGE = `使い方:
   npm run cbsim -- run <main.py か フォルダ> [--script 台本.json] [--until ms | --frames n] [--seed n]
                        [--shots 1000,f300] [--out フォルダ] [--main ファイル名] [--save save.json] [--wall 秒]
-  npm run cbsim -- functions`;
+  npm run cbsim -- functions
+  npm run cbsim -- assets [--pack ninja] [--category char] [--query 名前の一部] [--sounds] [--offset n] [--limit n]
+  npm run cbsim -- asset-image <名前> [--from n] [--count n] [--scale n] [--out 絵.png]`;
+
+/** 値を取らない --オプション */
+const FLAGS = new Set(['--sounds']);
 
 function parseArgs(argv) {
   const pos = [];
   const opt = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a.startsWith('--')) {
+    if (FLAGS.has(a)) opt[a.slice(2)] = true;
+    else if (a.startsWith('--')) {
       const v = argv[i + 1];
       if (v === undefined || v.startsWith('--')) throw new Error(`${a} の値がない`);
       opt[a.slice(2)] = v;
@@ -45,13 +55,30 @@ async function main() {
     process.stdout.write(sim.functionsCatalog());
     return 0;
   }
+  // npm run は website/ で動くので、相対のパスは呼んだ所 (INIT_CWD) から見る
+  const base = process.env.INIT_CWD ?? process.cwd();
+  const abs = p => path.resolve(base, p);
+  if (cmd === 'assets') {
+    const a = { pack: opt.pack, category: opt.category, query: opt.query, sounds: opt.sounds === true };
+    if (opt.offset !== undefined) a.offset = toNum(opt.offset, 'offset');
+    if (opt.limit !== undefined) a.limit = toNum(opt.limit, 'limit');
+    process.stdout.write(await assetsText(a));
+    return 0;
+  }
+  if (cmd === 'asset-image' && pos[1]) {
+    const o = {};
+    for (const k of ['from', 'count', 'scale']) if (opt[k] !== undefined) o[k] = toNum(opt[k], k);
+    const r = await assetImage(pos[1], o);
+    const file = opt.out ? abs(opt.out) : path.join(OUT_ROOT, 'assets', `${pos[1].replace(/[^A-Za-z0-9_-]+/g, '_')}.png`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, r.png);
+    console.log(`${r.text}\n-> ${file} (${r.width}x${r.height})`);
+    return 0;
+  }
   if (cmd !== 'run' || !pos[1]) {
     console.error(USAGE);
     return 2;
   }
-  // npm run は website/ で動くので、相対のパスは呼んだ所 (INIT_CWD) から見る
-  const base = process.env.INIT_CWD ?? process.cwd();
-  const abs = p => path.resolve(base, p);
   const target = loadTarget(abs(pos[1]), opt.main);
   const script = opt.script ? readScript(abs(opt.script)) : {};
   const over = {};

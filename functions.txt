@@ -83,3 +83,7 @@
   - 内蔵ボタンは A = B_A・B = B_B・START = B_START・SELECT = B_SELECT。ゲームの操作はこの定数で受け取り、文字 ('x'・'z') を直接書かない
 - 色 (RGB565。COLOR_* の別名もある): C_BLACK, C_WHITE, C_RED, C_GREEN, C_BLUE, C_CYAN, C_MAGENTA, C_YELLOW, C_ORANGE, C_PURPLE, C_LGREY, C_LIGHTGREY, C_GRAY, C_GREY, C_DGREY, C_DARKGREY, C_BG, C_NAVY, C_DBLUE, C_DARKBLUE, C_DARKGREEN
 - そのほか: TOUCH_DOWN, TOUCH_UP, SWIPE_LEFT, SWIPE_RIGHT, SWIPE_UP, SWIPE_DOWN, SP_FLIP_X, SP_FLIP_Y, SP_X2, SP_WHITE, GADGET_W, GADGET_H
+
+# 内蔵素材・内蔵の音
+
+- cb_asset("名前") の名前 (ドット絵・タイルセット) と、cb_play_wav・cb_sound・cb_play_midi の "@sfx/…"・"@bgm/…" は、道具 assets で探す (絵は asset_image で見る)。名前を推測で書かない

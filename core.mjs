@@ -44,6 +44,7 @@ async function loadPackaged() {
   const catalog = fs.readFileSync(path.join(HERE, 'functions.txt'), 'utf8');
   return {
     server: null, simulate: b.simulate, planScript: b.planScript, ScriptError: b.ScriptError, functionsCatalog: () => catalog,
+    assets: { assetOverview: b.assetOverview, listAssets: b.listAssets, listSounds: b.listSounds, renderAsset: b.renderAsset },
     envBase: {
       font,
       loadMicroPython,
@@ -70,12 +71,13 @@ export async function loadSim() {
   const { simulate } = await server.ssrLoadModule('/src/sandbox/sim/simulate.ts');
   const { planScript, ScriptError } = await server.ssrLoadModule('/src/sandbox/sim/script.ts');
   const { functionsCatalog } = await server.ssrLoadModule('/src/sandbox/sim/catalog.ts');
+  const assets = await server.ssrLoadModule('/src/sandbox/sim/assetCatalog.ts');
   const { loadFont } = await server.ssrLoadModule('/src/sandbox/font.ts');
   const { sandboxFunctions } = await server.ssrLoadModule('/src/sandbox/functions.ts');
   const { loadMicroPython } = await import(pathToFileURL(path.join(WEB, 'src', 'sandbox', 'mp', 'micropython.mjs')).href);
   const font = await loadFont(new Uint8Array(fs.readFileSync(path.join(WEB, 'src', 'sandbox', 'mp', 'font12.bin.gz'))));
   loaded = {
-    server, simulate, planScript, ScriptError, functionsCatalog,
+    server, simulate, planScript, ScriptError, functionsCatalog, assets,
     envBase: {
       font,
       loadMicroPython,
@@ -196,6 +198,24 @@ export async function runSim({ target, script, over = {}, saveJson, wallMs }) {
   });
   for (const shot of r.shots) shot.png = encodePng(shot.rgba, W, H);
   return r;
+}
+
+/**
+ * 内蔵素材・内蔵の音の一覧 (MCP の assets・コマンドの assets)。
+ * 引数がなければ見出し、sounds なら音、pack・category・query があれば名前の一覧
+ */
+export async function assetsText(a = {}) {
+  const { assets } = await loadSim();
+  if (a.sounds) return assets.listSounds(a.query);
+  if (!a.pack && !a.category && !a.query) return await assets.assetOverview();
+  return await assets.listAssets(a);
+}
+
+/** 内蔵素材を番号付きで並べた PNG と説明 (MCP の asset_image・コマンドの asset-image) */
+export async function assetImage(name, opts = {}) {
+  const { assets, envBase } = await loadSim();
+  const r = await assets.renderAsset(name, envBase.loadAssetPack, opts);
+  return { png: encodePng(r.rgba, r.width, r.height), width: r.width, height: r.height, text: r.text };
 }
 
 /** result.json に書く形 (絵の中身を除き、ファイル名を付ける) */

@@ -1,0 +1,8 @@
+{
+  "frames": 120,
+  "events": [
+    { "frame": 10, "down": "K_RIGHT", "len": 60 },
+    { "frame": 90, "key": "B_A" },
+    { "frame": 60, "shot": "walking" }
+  ]
+}

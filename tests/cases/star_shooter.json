@@ -1,0 +1,11 @@
+{
+  "until": 5000,
+  "seed": 3,
+  "events": [
+    { "ms": 300, "down": "B_B", "len_ms": 4500 },
+    { "ms": 600, "down": "K_UP", "len_ms": 800 },
+    { "ms": 2600, "down": "K_DOWN", "len_ms": 700 },
+    { "ms": 3400, "down": "K_RIGHT", "len_ms": 500 }
+  ],
+  "shots": [2500]
+}
