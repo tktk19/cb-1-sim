@@ -41219,6 +41219,7 @@ var SOUND_VOICES = 6;
 var SOUND_SLOTS = 48;
 /** gain の上限 (実機は単精度の 1.6f と比べる。wasm の MicroPython の小数も単精度なので、1.6 は少し大きくなる) */
 var GAIN_MAX = 1.600001;
+var ADC_TEMP = 14020;
 /** 通常画面 (インタプリタ) の print の文字 */
 var CONSOLE_COLS = 80;
 var CONSOLE_ROWS = Math.floor(320 / 13);
@@ -41304,6 +41305,10 @@ var SandboxEngine = class {
 	strips = /* @__PURE__ */ new Map();
 	pinOut = /* @__PURE__ */ new Map();
 	adcValues = /* @__PURE__ */ new Map();
+	/** 読んだピン (Pin.IN) とプルの向き・画面のボタンで押しているピン・ADC で読んだピン (欄に出す) */
+	pinIn = /* @__PURE__ */ new Map();
+	pinPressed = /* @__PURE__ */ new Set();
+	adcPins = /* @__PURE__ */ new Set();
 	partsDirty = false;
 	soundEnd = 0;
 	/** cb_note_on で押している音 (ch * 128 + note) と、チャンネルの音色 (cb_is_playing の見込み用) */
@@ -41654,6 +41659,13 @@ var SandboxEngine = class {
 	setAdc(pin, value) {
 		if (value === null) this.adcValues.delete(pin);
 		else this.adcValues.set(pin, Math.max(0, Math.min(65535, Math.trunc(value))));
+		if (this.adcPins.has(pin)) this.partsDirty = true;
+	}
+	/** 欄のボタンで、読んでいるピンにつないだボタンを押す・離す (押している間の値はプルの向きで決まる) */
+	setPinInput(pin, pressed) {
+		if (pressed) this.pinPressed.add(pin);
+		else this.pinPressed.delete(pin);
+		this.partsDirty = true;
 	}
 	takeStop() {
 		const s = this.stopRequested;
@@ -41743,6 +41755,17 @@ var SandboxEngine = class {
 			pin,
 			value: v
 		});
+		for (const [pin, pull] of this.pinIn) if (!this.pinOut.has(pin)) list.push({
+			kind: "in",
+			pin,
+			pull,
+			pressed: this.pinPressed.has(pin)
+		});
+		for (const pin of this.adcPins) list.push({
+			kind: "adc",
+			pin,
+			value: this.adcValues.get(pin) ?? 32768
+		});
 		this.o.host.parts(list);
 	}
 	/** 5V の電流の見積もり (mA): LED テープ 1 色 255 で約 20mA、動いているサーボ 1 個 約 150mA */
@@ -41769,7 +41792,7 @@ var SandboxEngine = class {
 			const spec = this.o.functions[name];
 			if (spec && (args.length < spec[0] || args.length > spec[1])) throw new PyError("TypeError", spec[0] === spec[1] ? `function takes ${spec[0]} positional arguments but ${args.length} were given` : `function expected at most ${spec[1]} arguments, got ${args.length}`);
 			const h = this.handlers[name];
-			if (!h) throw new PyError("NotImplementedError", this.o.lang === "ja" ? `${name} は CB Sandbox では使えません` : `${name} is not available in CB Sandbox`);
+			if (!h) throw new PyError("NotImplementedError", this.o.lang === "ja" ? `${name} は cb-1 シミュレータでは使えません` : `${name} is not available in the cb-1 Simulator`);
 			const prof = this.prof;
 			const timed = prof !== null && name !== "cb_frame" && name !== "cb_input" && !name.startsWith("sc_") && name !== "unsupported";
 			const emu0 = this.emuMs;
@@ -42758,7 +42781,16 @@ var SandboxEngine = class {
 			if (isAllowedUserPin(pin)) return;
 			throw new PyError("ValueError", ja() ? `セキュリティエラー: GP${pin} は ${reservedPinName(pin)} です！ ${ALLOWED_PINS_JA}` : `Security Blocked: GP${pin} is ${reservedPinName(pin)}! ${ALLOWED_PINS_EN}`);
 		};
-		h.pin_read = (_p, pull) => int(pull) === 1 ? 1 : 0;
+		h.pin_read = (p, pull) => {
+			const pin = int(p);
+			const pl = int(pull);
+			if (this.pinIn.get(pin) !== pl) {
+				this.pinIn.set(pin, pl);
+				this.partsDirty = true;
+			}
+			const pressed = this.pinPressed.has(pin);
+			return pl === 1 ? pressed ? 0 : 1 : pressed ? 1 : 0;
+		};
 		h.pin_write = (p, v) => {
 			this.pinOut.set(int(p), int(v));
 			this.partsDirty = true;
@@ -42773,7 +42805,14 @@ var SandboxEngine = class {
 			});
 			this.partsDirty = true;
 		};
-		h.adc = (p) => this.adcValues.get(int(p)) ?? (int(p) === 4 ? 14020 : 32768);
+		h.adc = (p) => {
+			const pin = int(p);
+			if (pin !== 4 && !this.adcPins.has(pin)) {
+				this.adcPins.add(pin);
+				this.partsDirty = true;
+			}
+			return this.adcValues.get(pin) ?? (pin === 4 ? ADC_TEMP : 32768);
+		};
 		h.np_init = (p, n, bpp) => {
 			this.strips.set(int(p), {
 				n: int(n),
@@ -42799,11 +42838,12 @@ function now() {
 	return performance.now();
 }
 /** 通信の結果 (実機で失敗したときと同じく "Error: " で始める) */
-var NET_ERROR = "Error: No network in CB Sandbox";
+var NET_ERROR = "Error: No network in the cb-1 Simulator";
 var NOTICE_JA = {
 	bus: "何もせずに続けます。読んだ値はすべて 0 になります",
 	uart: "何もせずに続けます。受け取るデータはありません",
 	timer: "何もせずに続けます。タイマーの関数は呼ばれません",
+	irq: "何もせずに続けます。割り込みの関数は呼ばれません。部品の欄のボタンの値は value() で読めます",
 	pulse: "何もせずに続けます。パルスは来なかったこと (-2) になります",
 	net: "通信せずに、実機で通信に失敗したときと同じ値 (\"Error: ...\" の文字・False など) を返して続けます",
 	sd: "SD の WAV は鳴らせないので、何もせずに続けます。内蔵の効果音 (\"@sfx/…\") は鳴ります",
@@ -42814,6 +42854,7 @@ var NOTICE_EN = {
 	bus: "continuing without doing anything. Every value read is 0",
 	uart: "continuing without doing anything. No data is received",
 	timer: "continuing without doing anything. The timer callback is never called",
+	irq: "continuing without doing anything. The interrupt handler is never called. Read the button in the parts panel with value()",
 	pulse: "continuing without doing anything. No pulse arrives (-2)",
 	net: "continuing without network access, returning the same value as a failed request on the device (\"Error: ...\", False, etc.)",
 	sd: "WAV files on the SD card cannot play here, so it continues without doing anything. Built-in sounds (\"@sfx/...\") do play",
@@ -42821,7 +42862,7 @@ var NOTICE_EN = {
 	mic: "there is no microphone, so it returns the values for silence (level 0, direction None, 0 samples read) and continues. cb_rec does not make a WAV"
 };
 function noticeText(name, kind, lang) {
-	return lang === "ja" ? `⚠ ${name} は CB Sandbox では動きません。実機で確認してください (${NOTICE_JA[kind] ?? NOTICE_JA.bus})\n` : `⚠ ${name} does not work in CB Sandbox. Check it on the device (${NOTICE_EN[kind] ?? NOTICE_EN.bus})\n`;
+	return lang === "ja" ? `⚠ ${name} は cb-1 シミュレータでは動きません。実機で確認してください (${NOTICE_JA[kind] ?? NOTICE_JA.bus})\n` : `⚠ ${name} does not work in the cb-1 Simulator. Check it on the device (${NOTICE_EN[kind] ?? NOTICE_EN.bus})\n`;
 }
 function sleepMs(ms) {
 	return new Promise((r) => setTimeout(r, ms));
